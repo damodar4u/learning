@@ -1,0 +1,533 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AAP Job Execution, Animated</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600&family=Sofia+Sans+Condensed:wght@800&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a beginner-friendly teaching deck, one control per slide
+   IDEA: an inventory as a grid of host tiles that light up when a job touches them
+   PICTURE: host grids lit by limit, forks, serial; workflow graphs whose nodes run, succeed and fail live
+   COLOUR and TYPE: teal = host ran, red = failure, green/red/blue = workflow links as in AAP; Sofia Sans Condensed + Instrument Sans
+   LAYOUT: fixed 16:9 stage scaled to fit, toolbar below */
+
+:root{color-scheme:light dark;--bg:light-dark(#fff,#120d0b);--ink:light-dark(#141414,#f3eee9);--mute:light-dark(#6b6b6b,#a59c94);--line:light-dark(#e3dfdb,#2f2622);--soft:light-dark(#f6f3f0,#1c1512);--v:#e5251b;--t:#1d6f86;--k:light-dark(#141414,#efe9e3);--kk:light-dark(#fff,#141414);--g:light-dark(#8b8580,#7d746d);--ok:#1f8a4c;--page:light-dark(#ebe8e5,#070504)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0;margin:0}
+html,body{height:100%}
+body{background:var(--page);color:var(--ink);font:17px/1.5 "Instrument Sans",system-ui,sans-serif;overflow:hidden}
+h1,h2,.big{font-family:"Sofia Sans Condensed",system-ui,sans-serif;font-weight:800;line-height:1.05;text-wrap:balance}
+h1{font-size:92px}h2{font-size:48px}
+code,.mono{font-family:"JetBrains Mono",ui-monospace,monospace}
+#view{position:fixed;inset:0 0 64px;display:grid;place-items:center}
+#stage{width:1280px;height:720px;position:relative;background:var(--bg);border-radius:12px;overflow:hidden;box-shadow:0 12px 50px rgb(0 0 0/.18);view-transition-name:stage;flex:none}
+.slide{position:absolute;inset:0;padding:64px 88px;display:none}
+.slide.active{display:block}
+.tag{display:inline-block;font-size:15px;font-weight:600;color:var(--v);margin-bottom:10px}
+.lead{font-size:21px;color:var(--mute);max-width:32em;margin-top:14px}
+.abs{position:absolute}
+.cap{position:absolute;left:88px;bottom:40px;color:var(--mute);font-size:18px;max-width:54em}
+.cap b{color:var(--ink)}
+
+#bar{position:fixed;left:0;right:0;bottom:0;height:64px;display:flex;align-items:center;gap:12px;padding:0 20px;background:var(--bg);border-top:1px solid var(--line)}
+#prog{position:absolute;left:0;top:-1px;height:3px;background:var(--v);transition:width .4s}
+button{font:600 15px "Instrument Sans",sans-serif;min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+button:focus-visible{outline:3px solid var(--v);outline-offset:2px}
+#count{font-variant-numeric:tabular-nums;color:var(--mute);min-width:60px;text-align:center}
+#name{flex:1;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#hint{font-size:14px;color:var(--mute)}
+@media(max-width:600px){#name,#hint{display:none}}
+
+/* slide transitions */
+::view-transition-old(root),::view-transition-new(root){animation:none}
+::view-transition-group(*){animation-duration:.9s;animation-timing-function:cubic-bezier(.2,.8,.2,1)}
+::view-transition-image-pair(stage){overflow:hidden;border-radius:12px}
+::view-transition-old(stage),::view-transition-new(stage){animation-duration:.7s;animation-timing-function:cubic-bezier(.2,.8,.2,1);animation-fill-mode:both}
+html[data-tx=fade]::view-transition-old(stage){animation-name:fadeOut}
+html[data-tx=fade]::view-transition-new(stage){animation-name:fadeIn}
+html[data-tx=push]::view-transition-old(stage){animation-name:outL}
+html[data-tx=push]::view-transition-new(stage){animation-name:inR}
+html[data-tx=push][data-dir=back]::view-transition-old(stage){animation-name:outR}
+html[data-tx=push][data-dir=back]::view-transition-new(stage){animation-name:inL}
+html[data-tx=zoom]::view-transition-old(stage){animation-name:zoomOut}
+html[data-tx=zoom]::view-transition-new(stage){animation-name:zoomIn}
+html[data-tx=wipe]::view-transition-old(stage){animation:none}
+html[data-tx=wipe]::view-transition-new(stage){animation:wipeIn .8s cubic-bezier(.7,0,.3,1) both}
+html[data-tx=morph]::view-transition-old(stage){animation:fadeOut .3s both}
+html[data-tx=morph]::view-transition-new(stage){animation:fadeIn .45s .3s both}
+@keyframes fadeOut{to{opacity:0}}@keyframes fadeIn{from{opacity:0}}
+@keyframes outL{to{transform:translateX(-100%)}}@keyframes inR{from{transform:translateX(100%)}}
+@keyframes outR{to{transform:translateX(100%)}}@keyframes inL{from{transform:translateX(-100%)}}
+@keyframes zoomOut{to{opacity:0;transform:scale(1.3)}}@keyframes zoomIn{from{opacity:0;transform:scale(.7)}}
+@keyframes wipeIn{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}
+
+/* entrance effects */
+.play [data-fx]{animation-duration:.8s;animation-fill-mode:both;animation-delay:var(--d,0s);animation-timing-function:cubic-bezier(.2,.8,.2,1)}
+.play [data-fx=up]{animation-name:upIn}
+.play [data-fx=pop]{animation-name:popIn}
+.play [data-fx=left]{animation-name:leftIn}
+.play [data-fx=drop]{animation-name:dropIn;animation-timing-function:cubic-bezier(.3,1.4,.5,1)}
+@keyframes upIn{from{transform:translateY(36px);opacity:0}}
+@keyframes leftIn{from{transform:translateX(-60px);opacity:0}}
+@keyframes popIn{0%{transform:scale(0);opacity:0}70%{transform:scale(1.08);opacity:1}100%{transform:scale(1)}}
+@keyframes dropIn{from{transform:translateY(-300px);opacity:0}}
+@keyframes shake1{0%,100%{transform:none}20%,60%{transform:translateX(-8px)}40%,80%{transform:translateX(8px)}}
+@keyframes show{to{opacity:1}}
+
+/* step reveals (s1..s8 are added to the slide as you press →) */
+.su{opacity:0;transform:translateY(24px);transition:opacity .5s,transform .6s cubic-bezier(.2,.8,.2,1)}
+.s1 .su1,.s2 .su2,.s3 .su3,.s4 .su4,.s5 .su5,.s6 .su6{opacity:1;transform:none}
+
+.s1 #slc .h{opacity:.25}
+/* hosts */
+.hosts{position:absolute;display:grid;gap:10px}
+.h{height:46px;border-radius:9px;border:2px solid var(--line);background:var(--bg);display:grid;place-items:center;font:500 14px "JetBrains Mono",monospace;color:var(--mute);transition:background .35s,border-color .35s,color .35s,opacity .35s}
+.h.on{background:var(--t);border-color:var(--t);color:#fff}
+.h.off{opacity:.25}
+.grp{position:absolute;font-size:14px;font-weight:600;color:var(--mute)}
+.field{position:absolute;display:flex;align-items:center;gap:12px;font:500 20px "JetBrains Mono",monospace}
+.field label{font:600 15px "Instrument Sans",sans-serif;color:var(--mute)}
+.field .in{min-width:260px;padding:10px 16px;border:2px solid var(--k);border-radius:10px;background:var(--bg)}
+.field .in.blink::after{content:"▍";color:var(--v);animation:caret .8s step-end infinite}
+@keyframes caret{50%{opacity:0}}
+.explain{position:absolute;left:760px;width:432px;font-size:18px;color:var(--mute)}
+.explain b{color:var(--ink)}
+.note{position:absolute;left:88px;right:88px;bottom:34px;font-size:18px;color:var(--mute)}
+.note b{color:var(--ink)}
+@keyframes runH{0%{background:var(--bg);border-color:var(--line);color:var(--mute)}30%{background:var(--d2,#f2a900);border-color:var(--d2,#f2a900);color:#141414}100%{background:var(--t);border-color:var(--t);color:#fff}}
+.h.run{animation:runH .55s var(--hd,0s) both}
+.counter{position:absolute;font:800 64px "Sofia Sans Condensed",sans-serif;color:var(--v)}
+.counter small{display:block;font:400 16px "Instrument Sans",sans-serif;color:var(--mute)}
+/* tasks */
+.tasks{position:absolute;list-style:none;padding:0;display:grid;gap:10px}
+.tasks li{display:flex;align-items:center;gap:12px;padding:12px 16px;border-radius:10px;border:2px solid var(--line);background:var(--bg);font-size:18px;transition:opacity .35s,border-color .35s,background .35s}
+.tasks li code{margin-left:auto;font-size:14px;padding:3px 8px;border-radius:6px;background:var(--soft);border:1px solid var(--line)}
+.tasks li.on{border-color:var(--t);background:light-dark(#e6f1f4,#12303a)}
+.tasks li.off{opacity:.25}
+/* job bars */
+.jobrow{position:absolute;left:88px;width:1104px;height:64px;display:grid;grid-template-columns:200px minmax(0,1fr);align-items:center;gap:20px}
+.jobrow b{font-size:18px}
+.track{height:40px;border-radius:8px;background:var(--soft);border:1px solid var(--line);position:relative;overflow:hidden}
+.track i{position:absolute;top:0;bottom:0;border-radius:8px;transform-origin:left;transform:scaleX(0)}
+.track i em{position:absolute;left:12px;top:50%;transform:translateY(-50%);font-style:normal;font-size:14px;font-weight:600;color:#fff;white-space:nowrap}
+.track .pend{background:repeating-linear-gradient(45deg,var(--line) 0 8px,transparent 8px 16px)}
+@keyframes fill{to{transform:none}}
+/* slices */
+.slicebox{position:absolute;top:360px;width:330px;border:2px solid var(--line);border-radius:14px;padding:14px;opacity:0;transform:translateY(30px);transition:.6s cubic-bezier(.2,.8,.2,1)}
+.slicebox b{display:block;font-size:17px;margin-bottom:10px}
+.slicebox .hosts{position:static;grid-template-columns:repeat(4,minmax(0,1fr))}
+.s1 .slicebox{opacity:1;transform:none}
+/* workflow graph */
+.wf{position:absolute;inset:0;pointer-events:none}
+.wf line,.wf path{stroke-width:3.5;fill:none}
+.e-s{stroke:#2e9d5b}.e-f{stroke:var(--v)}.e-a{stroke:#2f6fd6}
+.wn{position:absolute;width:170px;height:76px;border-radius:12px;border:2px solid var(--k);background:var(--bg);display:flex;flex-direction:column;justify-content:center;padding:0 14px;font-size:16px;font-weight:600;overflow:hidden}
+.wn small{font:400 13px "Instrument Sans",sans-serif;color:var(--mute)}
+.wn .pb{position:absolute;left:0;bottom:0;height:5px;width:100%;background:var(--t);transform-origin:left;transform:scaleX(0)}
+.wn.ok{border-color:#2e9d5b;background:light-dark(#e9f6ee,#11291b)}
+.wn.bad{border-color:var(--v);background:light-dark(#fdecea,#2a1210)}
+.wn.wait{border-style:dashed;color:var(--mute)}
+.wn.skip{opacity:.3}
+.wn{padding-right:34px}.wn .st{position:absolute;right:8px;top:8px;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:800;color:#fff}
+.ok .st{background:#2e9d5b}.ok .st::after{content:"✓"}
+.bad .st{background:var(--v)}.bad .st::after{content:"✕"}
+.wait .st{border:2px dashed var(--g)}
+.runn .st{border:3px solid var(--t);border-right-color:transparent;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.runn .pb{animation:fill 1.6s linear forwards}
+.legend{position:absolute;right:88px;top:84px;display:flex;gap:18px;font-size:14px;color:var(--mute);align-items:center}
+.legend i{display:inline-block;width:30px;height:4px;margin-right:6px;vertical-align:middle;border-radius:2px}
+.cv{position:absolute;font:600 13px "Instrument Sans",sans-serif;padding:3px 10px;border-radius:12px;background:var(--k);color:var(--kk)}
+/* survey */
+.form{position:absolute;left:760px;top:190px;width:432px;border:2px solid var(--line);border-radius:16px;padding:22px 24px;background:var(--bg);box-shadow:0 10px 30px rgb(0 0 0/.08)}
+.form h3{font:800 26px "Sofia Sans Condensed",sans-serif;margin-bottom:12px}
+.form .q{margin-bottom:12px}
+.form .q label{display:block;font-size:14px;color:var(--mute);margin-bottom:4px}
+.form .q div{border:2px solid var(--line);border-radius:8px;padding:8px 12px;font:500 16px "JetBrains Mono",monospace}
+.form .btn{display:inline-block;margin-top:6px;padding:10px 20px;border-radius:8px;background:var(--v);color:#fff;font-weight:600}
+.knobs{position:absolute;left:88px;top:200px;width:620px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.knob{border:2px solid var(--line);border-radius:12px;padding:12px 16px;font-size:16px}
+.knob b{display:block;font-size:18px}
+.knob span{color:var(--mute);font-size:14px}
+.knob.p{border-color:var(--v)}
+.knob.p b::after{content:" · prompt on launch";color:var(--v);font-size:13px;font-weight:600}
+/* cheat sheet */
+.cheat{position:absolute;left:88px;right:88px;top:170px;border-collapse:collapse;font-size:16px}
+.cheat td{padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+.cheat td:first-child{font-weight:600;width:40%}
+.cheat td:nth-child(2){font-family:"JetBrains Mono",monospace;font-size:15px;color:var(--v);width:28%}
+.cheat td:nth-child(3){color:var(--mute)}
+.cheat th{text-align:left;font-size:13px;color:var(--mute);padding:6px 12px;border-bottom:2px solid var(--k)}
+.lvl{position:absolute;top:190px;width:340px;height:420px;border-radius:18px;padding:24px 24px;border:2px solid var(--line)}
+.lvl h3{font:800 32px "Sofia Sans Condensed",sans-serif}
+.lvl p{color:var(--mute);font-size:16px;margin-top:6px}
+.lvl ul{margin-top:16px;padding:0;list-style:none;display:grid;gap:8px}
+.lvl li{font-size:16px;padding:8px 12px;border-radius:8px;background:var(--soft)}
+.titleloop .h{animation:wave 4s ease-in-out infinite both;animation-delay:var(--hd)}
+@keyframes wave{0%,10%{background:var(--bg);border-color:var(--line);color:var(--mute)}25%,60%{background:var(--t);border-color:var(--t);color:#fff}80%,100%{background:var(--bg);border-color:var(--line);color:var(--mute)}}
+@media (prefers-reduced-motion:reduce){.titleloop .h{animation:none}}
+</style>
+</head>
+<body>
+<div id="view"><div id="stage">
+
+<!-- 1 TITLE -->
+<section class="slide play" data-tx="fade" data-name="Title">
+  <div class="abs" style="left:88px;top:150px;width:620px">
+    <span class="tag" data-fx="up">Ansible Automation Platform · for beginners</span>
+    <h1 data-fx="up" style="--d:.1s;font-size:76px">Who runs, where, and when</h1>
+    <p class="lead" data-fx="up" style="--d:.25s">Every way to control a job: limit hosts, pick tasks with tags, run in parallel, roll in batches, and chain jobs into workflows.</p>
+  </div>
+  <div class="hosts titleloop" id="tl" style="left:780px;top:200px;width:412px;grid-template-columns:repeat(4,minmax(0,1fr))"></div>
+</section>
+
+<!-- 2 THREE LEVELS -->
+<section class="slide" data-tx="push" data-name="Three places you control execution">
+  <span class="tag">The map</span><h2>Three places you control a run</h2>
+  <div class="lvl" data-fx="up" style="left:88px;--d:.1s;border-color:var(--t)"><h3>Job template</h3><p>One playbook, one run.</p><ul><li>Limit: which hosts</li><li>Forks: how many at once</li><li>Job tags: which tasks</li><li>Concurrent jobs, slicing</li><li>Check mode, prompts, surveys</li></ul></div>
+  <div class="lvl" data-fx="up" style="left:470px;--d:.25s"><h3>Playbook</h3><p>Inside the YAML itself.</p><ul><li><code>serial</code>: rolling batches</li><li><code>strategy: free</code></li><li><code>throttle</code>, <code>run_once</code></li><li><code>max_fail_percentage</code></li><li><code>tags:</code> on tasks</li></ul></div>
+  <div class="lvl" data-fx="up" style="left:852px;--d:.4s;border-color:var(--v)"><h3>Workflow</h3><p>Many jobs, one flow.</p><ul><li>Run in order or in parallel</li><li>On success, on failure, always</li><li>Convergence: Any or All</li><li>Approval gates</li><li>Per-node limits and tags</li></ul></div>
+  <p class="cap">We'll go left to right. Every example uses the same small inventory, so you can compare the options side by side.</p>
+</section>
+
+<!-- 3 LIMIT -->
+<section class="slide" data-tx="push" data-steps="5" data-hook="limit" data-name="Limit: pick which hosts (press → five times)">
+  <span class="tag">Job template · Limit</span><h2>Limit: aim at some of the inventory</h2>
+  <span class="grp" style="left:88px;top:196px">web</span><span class="grp" style="left:88px;top:282px">app</span><span class="grp" style="left:88px;top:368px">db</span>
+  <div class="hosts" id="lim" style="left:140px;top:184px;width:560px;grid-template-columns:repeat(4,minmax(0,1fr));row-gap:40px"></div>
+  <div class="field" style="left:88px;top:470px"><label>Limit</label><div class="in blink" id="limv">all</div></div>
+  <div class="explain" id="limx" style="top:200px"></div>
+  <p class="note">Hosts tagged <code>p-</code> are in group <b>prod</b>, <code>d-</code> in <b>dev</b>. Patterns work in the Limit field, on a schedule, or at launch.</p>
+</section>
+
+<!-- 4 FORKS -->
+<section class="slide" data-tx="push" data-steps="3" data-hook="forks" data-name="Forks: how many hosts at once (press → three times)">
+  <span class="tag">Job template · Forks</span><h2>Forks: how many hosts at once</h2>
+  <div class="hosts" id="frk" style="left:88px;top:220px;width:640px;grid-template-columns:repeat(5,minmax(0,1fr))"></div>
+  <div class="counter" id="frkc" style="left:800px;top:200px">forks: 5<small>default when the field is 0</small></div>
+  <div class="explain" id="frkx" style="top:340px"></div>
+  <p class="note">Watch each wave. More forks means fewer waves, but more load on the execution node. Forks apply per task, inside one job.</p>
+</section>
+
+<!-- 5 TAGS -->
+<section class="slide" data-tx="fade" data-steps="3" data-hook="tags" data-name="Job tags and skip tags (press → three times)">
+  <span class="tag">Job template · Job tags / Skip tags</span><h2>Tags: run only part of the playbook</h2>
+  <ul class="tasks" id="tg" style="left:88px;top:200px;width:600px">
+    <li data-t="install">Install nginx package<code>install</code></li>
+    <li data-t="config">Write nginx.conf<code>config</code></li>
+    <li data-t="config">Write TLS certificates<code>config</code></li>
+    <li data-t="restart">Restart nginx<code>restart</code></li>
+    <li data-t="verify">Check port 443 responds<code>verify</code></li>
+  </ul>
+  <div class="field" style="left:760px;top:210px;flex-direction:column;align-items:flex-start"><label>Job tags</label><div class="in" id="tgj">(empty)</div></div>
+  <div class="field" style="left:760px;top:320px;flex-direction:column;align-items:flex-start"><label>Skip tags</label><div class="in" id="tgs">(empty)</div></div>
+  <div class="explain" id="tgx" style="top:440px"></div>
+</section>
+
+<!-- 6 CHECK MODE -->
+<section class="slide" data-tx="fade" data-name="Check mode: rehearse first">
+  <span class="tag">Job template · Job type + Show changes</span><h2>Rehearse before you change anything</h2>
+  <div class="abs" style="left:88px;top:200px;width:520px">
+    <div class="knob" data-fx="left" style="--d:.2s;margin-bottom:14px"><b>Job type: Check</b><span>Runs the playbook in dry-run mode. Reports what <i>would</i> change and changes nothing. Modules that don't support check mode are skipped.</span></div>
+    <div class="knob" data-fx="left" style="--d:.4s;margin-bottom:14px"><b>Show changes (diff)</b><span>Prints before and after for files and templates.</span></div>
+    <div class="knob" data-fx="left" style="--d:.6s"><b>Verbosity</b><span>0 normal to 4 connection debug. Use 3 when a task fails and you don't know why.</span></div>
+  </div>
+  <div class="abs" data-fx="up" style="left:660px;top:200px;width:532px;background:#16110f;color:#efe9e3;border-radius:14px;padding:20px 22px;font:500 15px/1.8 'JetBrains Mono',monospace;--d:.8s">TASK [Write nginx.conf]<br><span style="color:#f2a900">changed: [p-web1]</span><br>--- before: /etc/nginx/nginx.conf<br>+++ after<br><span style="color:#ff8a80">-  worker_processes 2;</span><br><span style="color:#8fd19e">+  worker_processes auto;</span><br><br>PLAY RECAP<br>p-web1 : ok=4 <span style="color:#f2a900">changed=1</span> failed=0</div>
+  <p class="cap">Typical pattern: one template, Job type set to <b>Prompt on launch</b>. Run Check first, then Run.</p>
+</section>
+
+<!-- 7 CONCURRENT -->
+<section class="slide" data-tx="push" data-steps="2" data-hook="conc" data-name="Concurrent jobs (press → twice)">
+  <span class="tag">Job template · Concurrent jobs</span><h2>Launched twice at once: what happens?</h2>
+  <div class="jobrow" style="top:220px"><b>Job #101<br><small style="font-weight:400;color:var(--mute)">launched 10:00</small></b><div class="track"><i id="cj1" style="left:0;width:45%;background:var(--t)"><em>running</em></i></div></div>
+  <div class="jobrow" style="top:310px"><b>Job #102<br><small style="font-weight:400;color:var(--mute)">launched 10:00</small></b><div class="track"><i id="cj2p" class="pend" style="left:0;width:45%"><em style="color:var(--mute)">pending</em></i><i id="cj2" style="left:45%;width:45%;background:var(--v)"><em>running</em></i></div></div>
+  <div class="explain" id="cjx" style="left:88px;top:420px;width:1104px"></div>
+  <p class="note">Leave it off when runs could touch the same hosts. Turn it on for jobs that are safe side by side, such as reports, or the same template aimed at different limits.</p>
+</section>
+
+<!-- 8 SLICING -->
+<section class="slide" data-tx="push" data-steps="1" data-hook="slice" data-name="Job slicing (press → once)">
+  <span class="tag">Job template · Job slicing</span><h2>Slicing: one big job, several parallel jobs</h2>
+  <div class="hosts" id="slc" style="left:88px;top:200px;width:1104px;grid-template-columns:repeat(12,minmax(0,1fr))"></div>
+  <div class="field" style="left:88px;top:282px"><label>Job slicing</label><div class="in" id="slv" style="min-width:80px">1</div></div>
+  <div class="slicebox" style="left:88px;transition-delay:.1s"><b>Slice 1 of 3 · node A</b><div class="hosts" data-sl="0"></div></div>
+  <div class="slicebox" style="left:475px;transition-delay:.25s"><b>Slice 2 of 3 · node B</b><div class="hosts" data-sl="1"></div></div>
+  <div class="slicebox" style="left:862px;transition-delay:.4s"><b>Slice 3 of 3 · node C</b><div class="hosts" data-sl="2"></div></div>
+  <p class="note">With a value above 1, AAP makes a workflow of slice jobs and spreads the inventory evenly. Use it only when hosts don't depend on each other, and keep slices at or below the number of execution nodes.</p>
+</section>
+
+<!-- 9 PROMPTS -->
+<section class="slide" data-tx="zoom" data-name="Prompt on launch and surveys">
+  <span class="tag">Job template · Prompts and surveys</span><h2>Let the person launching choose</h2>
+  <div class="knobs">
+    <div class="knob p" data-fx="up" style="--d:.1s"><b>Limit</b><span>Which hosts this time</span></div>
+    <div class="knob p" data-fx="up" style="--d:.2s"><b>Job tags</b><span>Which part of the playbook</span></div>
+    <div class="knob p" data-fx="up" style="--d:.3s"><b>Job type</b><span>Run or Check</span></div>
+    <div class="knob" data-fx="up" style="--d:.4s"><b>Inventory</b><span>Fixed, or prompted</span></div>
+    <div class="knob" data-fx="up" style="--d:.5s"><b>Forks · Timeout</b><span>Usually fixed by the admin</span></div>
+    <div class="knob p" data-fx="up" style="--d:.6s"><b>Variables</b><span>extra_vars for this run</span></div>
+  </div>
+  <div class="form" data-fx="pop" style="--d:.9s"><h3>Survey: Patch servers</h3>
+    <div class="q"><label>Which environment?</label><div>prod ▾</div></div>
+    <div class="q"><label>Reboot if needed?</label><div>yes ▾</div></div>
+    <div class="q"><label>Change ticket</label><div>CHG0012345</div></div>
+    <span class="btn">Launch</span></div>
+  <p class="cap">A survey is a friendly form. Each answer becomes an extra variable the playbook can read.</p>
+</section>
+
+<!-- 10 SERIAL -->
+<section class="slide" data-tx="push" data-steps="3" data-hook="serial" data-name="Inside the playbook: serial and strategy (press → three times)">
+  <span class="tag">Playbook · serial, strategy</span><h2>Rolling updates: a few hosts at a time</h2>
+  <div class="hosts" id="ser" style="left:88px;top:220px;width:640px;grid-template-columns:repeat(5,minmax(0,1fr))"></div>
+  <div class="abs" id="serc" style="left:800px;top:200px;width:392px;background:#16110f;color:#efe9e3;border-radius:14px;padding:18px 22px;font:500 16px/1.8 'JetBrains Mono',monospace;white-space:pre"></div>
+  <div class="explain" id="serx" style="left:800px;top:400px;width:392px"></div>
+  <p class="note">Rule of thumb: <b>forks</b> is a speed limit you set in AAP. <b>serial</b> is a safety rule written in the playbook, so a bad change can only hit one batch.</p>
+</section>
+
+<!-- 11 WF SEQUENTIAL -->
+<section class="slide" data-tx="wipe" data-name="Workflow: one after another">
+  <span class="tag">Workflow · In order</span><h2>Workflows chain job templates together</h2>
+  <svg class="wf" viewBox="0 0 1280 720"><line class="e-a" x1="258" y1="338" x2="348" y2="338"/><line class="e-s" x1="518" y1="338" x2="608" y2="338"/><line class="e-s" x1="778" y1="338" x2="868" y2="338"/></svg>
+  <div class="wn" data-run="0" style="left:88px;top:300px">Sync project<small>pull latest Git</small><span class="st"></span><i class="pb"></i></div>
+  <div class="wn" data-run="1" style="left:348px;top:300px">Sync inventory<small>refresh Azure hosts</small><span class="st"></span><i class="pb"></i></div>
+  <div class="wn" data-run="2" style="left:608px;top:300px">Deploy app<small>job template</small><span class="st"></span><i class="pb"></i></div>
+  <div class="wn" data-run="3" style="left:868px;top:300px">Smoke test<small>job template</small><span class="st"></span><i class="pb"></i></div>
+  <div class="legend"><span><i style="background:#2f6fd6"></i>always</span><span><i style="background:#2e9d5b"></i>on success</span><span><i style="background:var(--v)"></i>on failure</span></div>
+  <p class="cap">Nodes can be job templates, project syncs, inventory syncs, approvals or other workflows. The first node always runs. Each later link says <b>when</b> the next node runs.</p>
+</section>
+
+<!-- 12 WF PARALLEL -->
+<section class="slide" data-tx="push" data-name="Workflow: in parallel">
+  <span class="tag">Workflow · Parallel branches</span><h2>Children of one node run in parallel</h2>
+  <svg class="wf" viewBox="0 0 1280 720"><path class="e-s" d="M258 378 C 330 378, 330 238, 420 238"/><line class="e-s" x1="258" y1="378" x2="420" y2="378"/><path class="e-s" d="M258 378 C 330 378, 330 518, 420 518"/></svg>
+  <div class="wn" data-run="0" style="left:88px;top:340px">Build image<small>one job</small><span class="st"></span><i class="pb"></i></div>
+  <div class="wn" data-run="1" style="left:420px;top:200px">Deploy East US<span class="st"></span><i class="pb"></i></div>
+  <div class="wn" data-run="1" style="left:420px;top:340px">Deploy West US<span class="st"></span><i class="pb"></i></div>
+  <div class="wn" data-run="1" style="left:420px;top:480px">Deploy Central US<span class="st"></span><i class="pb"></i></div>
+  <div class="explain" data-fx="up" style="left:700px;top:240px;width:492px;--d:.4s">Draw several links out of one node and those children <b>start together</b> once it succeeds. Several root nodes also start together.<br><br>Parallel branches are separate jobs. They can run on different execution nodes if capacity allows.</div>
+</section>
+
+<!-- 13 WF FAILURE PATHS -->
+<section class="slide" data-tx="push" data-steps="2" data-hook="fail" data-name="Workflow: success, failure and always (press → twice)">
+  <span class="tag">Workflow · Run on success / failure / always</span><h2>Plan the unhappy path too</h2>
+  <svg class="wf" viewBox="0 0 1280 720"><line class="e-s" x1="258" y1="300" x2="420" y2="300"/><path class="e-f" d="M258 300 C 330 300, 330 470, 420 470"/><line class="e-s" x1="590" y1="300" x2="752" y2="300"/><line class="e-a" x1="590" y1="470" x2="752" y2="470"/><path class="e-a" d="M922 300 C 990 300, 990 385, 1022 385"/><path class="e-a" d="M922 470 C 990 470, 990 385, 1022 385"/></svg>
+  <div class="wn" id="fp0" style="left:88px;top:262px">Deploy v2.6<span class="st"></span><i class="pb"></i></div>
+  <div class="wn" id="fp1" style="left:420px;top:262px">Smoke test<small>on success</small><span class="st"></span></div>
+  <div class="wn" id="fp2" style="left:420px;top:432px">Roll back to v2.5<small>on failure</small><span class="st"></span></div>
+  <div class="wn" id="fp3" style="left:752px;top:262px">Notify: released<span class="st"></span></div>
+  <div class="wn" id="fp4" style="left:752px;top:432px">Notify: rolled back<small>always</small><span class="st"></span></div>
+  <div class="wn" id="fp5" style="left:1022px;top:347px;width:170px">Clean temp files<small>always</small><span class="st"></span></div>
+  <p class="note" id="fpx"></p>
+</section>
+
+<!-- 14 CONVERGENCE -->
+<section class="slide" data-tx="push" data-steps="2" data-hook="conv" data-name="Workflow: convergence Any vs All (press → twice)">
+  <span class="tag">Workflow · Convergence</span><h2>Two parents, one child: who waits?</h2>
+  <svg class="wf" viewBox="0 0 1280 720"><path class="e-s" d="M310 260 C 450 260, 450 380, 560 380"/><path class="e-s" d="M310 500 C 450 500, 450 380, 560 380"/></svg>
+  <div class="wn" id="cv1" style="left:140px;top:222px">Patch web servers<small>4 minutes</small><span class="st"></span><i class="pb"></i></div>
+  <div class="wn" id="cv2" style="left:140px;top:462px">Patch DB servers<small>20 minutes</small><span class="st"></span><i class="pb"></i></div>
+  <div class="wn" id="cv3" style="left:560px;top:342px">Run app health check<span class="st"></span><i class="pb"></i></div>
+  <span class="cv" id="cvl" style="left:560px;top:316px">Convergence: Any</span>
+  <div class="explain" id="cvx" style="left:800px;top:250px;width:392px"></div>
+</section>
+
+<!-- 15 APPROVAL + NODE PROMPTS -->
+<section class="slide" data-tx="fade" data-steps="1" data-hook="appr" data-name="Approvals and per-node settings (press → once)">
+  <span class="tag">Workflow · Approval node · node prompts</span><h2>Pause for a human, tune each node</h2>
+  <svg class="wf" viewBox="0 0 1280 720"><line class="e-s" x1="258" y1="300" x2="360" y2="300"/><line class="e-s" x1="530" y1="300" x2="632" y2="300"/></svg>
+  <div class="wn ok" style="left:88px;top:262px">Patch dev<small>limit: dev</small><span class="st"></span></div>
+  <div class="wn" id="ap1" style="left:360px;top:262px;border-color:#f2a900">Approve prod?<small>timeout: 4h</small><span class="st"></span></div>
+  <div class="wn" id="ap2" style="left:632px;top:262px">Patch prod<small>limit: prod · tags: patch</small><span class="st"></span><i class="pb"></i></div>
+  <div class="abs" style="left:88px;top:400px;width:520px;font-size:17px;color:var(--mute)" data-fx="up"><b style="color:var(--ink);font-size:20px;display:block">Approval node</b>The workflow stops until someone with approve rights clicks Approve or Deny. If nobody does before the timeout, it counts as failed.</div>
+  <div class="abs" style="left:660px;top:400px;width:532px;font-size:17px;color:var(--mute)" data-fx="up" style="--d:.2s"><b style="color:var(--ink);font-size:20px;display:block">Same template, different settings</b>If a job template prompts for limit, tags or job type, each workflow node can set its own values. Here one "Patch" template runs twice, once for dev and once for prod. A limit set on the workflow itself overrides the template's limit.</div>
+</section>
+
+<!-- 16 PUT TOGETHER -->
+<section class="slide" data-tx="zoom" data-name="Putting it all together">
+  <span class="tag">A realistic example</span><h2>Monthly patching, start to finish</h2>
+  <svg class="wf" viewBox="0 0 1280 720"><line class="e-a" x1="218" y1="378" x2="248" y2="378"/><line class="e-s" x1="378" y1="378" x2="408" y2="378"/><path class="e-s" d="M538 378 C 560 378, 560 258, 588 258"/><path class="e-s" d="M538 378 C 560 378, 560 498, 588 498"/><path class="e-s" d="M748 258 C 770 258, 770 378, 798 378"/><path class="e-s" d="M748 498 C 770 498, 770 378, 798 378"/><line class="e-s" x1="958" y1="378" x2="1002" y2="300"/><line class="e-f" x1="958" y1="378" x2="1002" y2="470"/></svg>
+  <div class="wn" data-run="0" style="left:88px;top:340px;width:130px">Sync project<span class="st"></span><i class="pb"></i></div>
+  <div class="wn" data-run="1" style="left:248px;top:340px;width:130px">Sync inventory<span class="st"></span><i class="pb"></i></div>
+  <div class="wn" data-run="2" style="left:408px;top:340px;width:130px;border-color:#f2a900">Approval<span class="st"></span><i class="pb"></i></div>
+  <div class="wn" data-run="3" style="left:588px;top:220px;width:160px">Patch web<small>sliced ×3, serial 25%</small><span class="st"></span><i class="pb"></i></div>
+  <div class="wn" data-run="3" style="left:588px;top:460px;width:160px">Patch DB<small>serial 1, run_once</small><span class="st"></span><i class="pb"></i></div>
+  <div class="wn" data-run="4" style="left:798px;top:340px;width:160px">Verify apps<small>convergence: All</small><span class="st"></span><i class="pb"></i></div>
+  <div class="wn" data-run="5" style="left:1002px;top:262px;width:190px">Close change<small>on success</small><span class="st"></span><i class="pb"></i></div>
+  <div class="wn skip" style="left:1002px;top:432px;width:190px">Page on-call<small>on failure</small><span class="st"></span></div>
+  <p class="cap">Every idea from this deck: syncs first, a human gate, parallel branches, slicing and serial inside the jobs, an All convergence, and a failure path.</p>
+</section>
+
+<!-- 17 CHEAT SHEET -->
+<section class="slide" data-tx="push" data-name="Cheat sheet">
+  <span class="tag">Cheat sheet</span>
+  <table class="cheat" data-fx="up" style="--d:.1s">
+    <tr><th>I want to…</th><th>Use</th><th>Where</th></tr>
+    <tr><td>Run on some hosts only</td><td>Limit: web:&amp;prod</td><td>Job template, launch prompt, workflow node</td></tr>
+    <tr><td>Do more hosts at once</td><td>Forks</td><td>Job template (0 = Ansible default of 5)</td></tr>
+    <tr><td>Run only some tasks</td><td>Job tags / Skip tags</td><td>Job template, tags on tasks in the playbook</td></tr>
+    <tr><td>See what would change</td><td>Job type: Check + Show changes</td><td>Job template</td></tr>
+    <tr><td>Allow two runs at the same time</td><td>Concurrent jobs</td><td>Job template or workflow template</td></tr>
+    <tr><td>Spread a huge inventory across nodes</td><td>Job slicing</td><td>Job template</td></tr>
+    <tr><td>Update a few hosts at a time</td><td>serial: 2 or "25%"</td><td>Playbook</td></tr>
+    <tr><td>Run jobs one after another</td><td>On success links</td><td>Workflow</td></tr>
+    <tr><td>Run jobs side by side</td><td>Several links from one node</td><td>Workflow</td></tr>
+    <tr><td>Wait for all branches before continuing</td><td>Convergence: All</td><td>Workflow node</td></tr>
+    <tr><td>React to failure, clean up regardless</td><td>On failure / Always links</td><td>Workflow</td></tr>
+    <tr><td>Get a human sign-off</td><td>Approval node</td><td>Workflow</td></tr>
+  </table>
+</section>
+
+</div></div>
+<div id="bar">
+  <div id="prog"></div>
+  <button id="prev" type="button" aria-label="Previous">←</button>
+  <span id="count"></span>
+  <button id="next" type="button" aria-label="Next">→</button>
+  <span id="name"></span>
+  <span id="hint">→ / Space / click to advance</span>
+</div>
+<script>
+{
+const root=document.documentElement, stage=document.getElementById('stage'), view=document.getElementById('view');
+const slides=[...document.querySelectorAll('.slide')];
+const canVT=!!document.startViewTransition;
+const $=id=>document.getElementById(id);
+let i=0, timers=[];
+const later=(ms,f)=>timers.push(setTimeout(f,ms));
+const clearT=()=>{timers.forEach(clearTimeout);timers=[];};
+
+const fit=()=>{const s=Math.min(view.clientWidth/1300,view.clientHeight/740);stage.style.transform=`scale(${s})`;};
+const ro=new ResizeObserver(fit);ro.observe(view);
+
+/* build host grids */
+const mk=(el,names)=>{el.innerHTML=names.map(n=>`<div class="h">${n}</div>`).join('');return [...el.children];};
+const tl=mk($('tl'),Array.from({length:16},(_,k)=>'host'+(k+1)));
+tl.forEach((h,k)=>h.style.setProperty('--hd',((k%4)*.15+Math.floor(k/4)*.15)+'s'));
+const LIM=['p-web1','p-web2','d-web1','d-web2','p-app1','p-app2','d-app1','d-app2','p-db1','p-db2','d-db1','d-db2'];
+const limH=mk($('lim'),LIM);
+const TEN=['web01','web02','web03','web04','web05','web06','web07','web08','web09','web10'];
+const frkH=mk($('frk'),TEN), serH=mk($('ser'),TEN);
+const slcH=mk($('slc'),Array.from({length:12},(_,k)=>'h'+(k+1)));
+document.querySelectorAll('[data-sl]').forEach(b=>{const n=+b.dataset.sl;mk(b,Array.from({length:4},(_,k)=>'h'+(n*4+k+1))).forEach(h=>h.classList.add('on'));});
+
+const runHosts=(hs,delayOf,color)=>{hs.forEach((h,k)=>{h.classList.remove('run','on','off');h.style.removeProperty('--d2');void h.offsetWidth;const d=delayOf(k);if(d===null){h.classList.add('off');return;}h.style.setProperty('--hd',d+'s');if(color)h.style.setProperty('--d2',color(k));h.classList.add('run');});};
+const wn=(el,state)=>{el.classList.remove('ok','bad','wait','skip','runn');if(state)el.classList.add(state);};
+
+const hooks={
+  limit(s,n){
+    const P=[
+      ['all',()=>true,'With no limit, the job runs on <b>every host in the inventory</b>.'],
+      ['web',h=>h.includes('web'),'A <b>group name</b> picks every host in that group.'],
+      ['web:db',h=>h.includes('web')||h.includes('db'),'A colon means <b>OR</b>: hosts in web <b>or</b> db. A comma works too: <code>web,db</code>.'],
+      ['web:&amp;prod',h=>h.includes('web')&&h.startsWith('p-'),'<code>:&amp;</code> means <b>AND</b>: in web <b>and</b> in prod. The classic "prod web servers only".'],
+      ['all:!db',h=>!h.includes('db'),'<code>:!</code> means <b>NOT</b>: everything except the db group.'],
+      ['p-db1',h=>h==='p-db1','A <b>single host name</b>, perfect for testing a change on one box first. Wildcards like <code>p-web*</code> also work.']];
+    const [v,f,x]=P[n];$('limv').innerHTML=v;$('limx').innerHTML=x;
+    limH.forEach(h=>{const on=f(h.textContent);h.classList.toggle('on',on);h.classList.toggle('off',!on);});
+  },
+  forks(s,n){
+    const F=[5,1,5,10][n];
+    const X=['Ten hosts, one task. Press → to run it with different fork counts.','<b>forks: 1</b> → one host at a time. Safe, but ten waves. Slow.','<b>forks: 5</b> → five at a time, so two waves. This is what you get when the field is 0.','<b>forks: 10</b> → all ten at once, one wave. Fast, but heavier on the execution node and the targets.'];
+    $('frkc').innerHTML=`forks: ${F}<small>${n?Math.ceil(10/F)+' wave'+(Math.ceil(10/F)>1?'s':'')+' per task':'0 in the field means Ansible\'s default of 5'}</small>`;$('frkx').innerHTML=X[n];
+    if(n) runHosts(frkH,k=>Math.floor(k/F)*.65); else frkH.forEach(h=>h.classList.remove('run','on','off'));
+  },
+  tags(s,n){
+    const C=[['(empty)','(empty)',()=>true,'No tags set: <b>every task runs</b>.'],
+      ['config','(empty)',t=>t==='config','<b>Job tags: config</b> → only tasks tagged config. Handy to push a config change without reinstalling.'],
+      ['(empty)','restart',t=>t!=='restart','<b>Skip tags: restart</b> → everything except restart. Stage the change now, restart in the maintenance window.'],
+      ['config,restart','(empty)',t=>t==='config'||t==='restart','<b>Several tags</b>, comma separated: change config and restart, nothing else.']][n];
+    $('tgj').textContent=C[0];$('tgs').textContent=C[1];$('tgx').innerHTML=C[3];
+    s.querySelectorAll('#tg li').forEach(li=>{const on=C[2](li.dataset.t);li.classList.toggle('on',on&&n>0);li.classList.toggle('off',!on);});
+  },
+  conc(s,n){
+    const a=$('cj1'),p=$('cj2p'),b=$('cj2');
+    [a,p,b].forEach(e=>{e.style.transition='none';e.style.transform='scaleX(0)';});void a.offsetWidth;
+    const go=(e,dur,del)=>{e.style.transition=`transform ${dur}s linear ${del}s`;e.style.transform='none';};
+    if(n===0){$('cjx').innerHTML='Same job template, launched twice within seconds.';return;}
+    if(n===1){b.style.left='45%';p.style.display='';go(a,2,0);go(p,2,0);go(b,2,2.05);
+      $('cjx').innerHTML='<b>Concurrent jobs off</b> (the default): the second job sits in <b>pending</b> until the first finishes. It protects you from two runs fighting over the same hosts.';}
+    if(n===2){b.style.left='0';p.style.display='none';go(a,2,0);go(b,2,0);
+      $('cjx').innerHTML='<b>Concurrent jobs on</b>: both run side by side, as long as there is capacity.';}
+  },
+  slice(s,n){$('slv').textContent=n?'3':'1';slcH.forEach(h=>{h.classList.toggle('on',!n);h.classList.toggle('off',!!n);});},
+  serial(s,n){
+    const code=['- hosts: web\n  tasks: …','- hosts: web\n  # no serial\n  tasks: …','- hosts: web\n  serial: 3\n  tasks: …','- hosts: web\n  serial: 3\n  max_fail_percentage: 20\n  tasks: …'][n];
+    const X=['Ten web servers behind a load balancer. Updating all at once means downtime.','<b>No serial</b>: every host goes through the play together. A bad change hits all ten.','<b>serial: 3</b>: the whole play runs on 3 hosts, then the next 3, and so on. You can also write <code>serial: "25%"</code>.','<b>max_fail_percentage</b>: one host in batch 2 fails, more than 20% of that batch, so the play <b>stops</b>. Batches 3 and 4 never start.'][n];
+    $('serc').textContent=code;$('serx').innerHTML=X;
+    const cols=['#f2a900','#9b6cd6','#e5251b','#2e9d5b'];
+    if(n===0){serH.forEach(h=>{h.classList.remove('run','on','off');h.style.background='';});return;}
+    serH.forEach(h=>h.style.background='');
+    if(n===1) runHosts(serH,()=>0);
+    if(n===2) runHosts(serH,k=>Math.floor(k/3)*1.1,k=>cols[Math.floor(k/3)]);
+    if(n===3){runHosts(serH,k=>k<6?Math.floor(k/3)*1.1:null,k=>cols[Math.floor(k/3)]);later(1900,()=>{serH[4].classList.remove('run');serH[4].style.background='var(--v)';serH[4].style.color='#fff';serH[4].textContent='failed';});}
+  },
+  fail(s,n){
+    const N=[0,1,2,3,4,5].map(k=>$('fp'+k));N.forEach(e=>wn(e));N[0].textContent;
+    if(n===0){$('fpx').innerHTML='Each link has a colour: <b style="color:#2e9d5b">green</b> runs on success, <b style="color:var(--v)">red</b> on failure, <b style="color:#2f6fd6">blue</b> always.';return;}
+    if(n===1){wn(N[0],'ok');wn(N[1],'ok');wn(N[3],'ok');wn(N[5],'ok');wn(N[2],'skip');wn(N[4],'skip');
+      $('fpx').innerHTML='<b>Happy path:</b> deploy succeeds → smoke test → notify. The red branch never runs. Cleanup runs because its links are <b>always</b>.';}
+    if(n===2){wn(N[0],'bad');wn(N[2],'ok');wn(N[4],'ok');wn(N[5],'ok');wn(N[1],'skip');wn(N[3],'skip');
+      $('fpx').innerHTML='<b>Deploy fails</b> → the failure link runs the rollback, then notify. Because the failure was handled, the workflow can still end as <b>successful</b>.';}
+  },
+  conv(s,n){
+    const a=$('cv1'),b=$('cv2'),c=$('cv3');[a,b,c].forEach(e=>wn(e));
+    if(n===0){$('cvl').textContent='Convergence: Any';$('cvx').innerHTML='Two branches finish at different times. The child node has a <b>Convergence</b> setting. Press → to compare.';return;}
+    wn(a,'runn');wn(b,'runn');later(1700,()=>wn(a,'ok'));
+    if(n===1){$('cvl').textContent='Convergence: Any';$('cvx').innerHTML='<b>Any</b> (the default): the health check starts as soon as <b>one</b> parent meets its link condition. Here it starts while DB patching is still running.';later(1750,()=>wn(c,'runn'));later(3400,()=>wn(c,'ok'));later(4200,()=>wn(b,'ok'));}
+    if(n===2){$('cvl').textContent='Convergence: All';$('cvx').innerHTML='<b>All</b>: the health check <b>waits for every parent</b>. Use it when the next step only makes sense once everything is done.';later(1750,()=>wn(c,'wait'));later(4200,()=>wn(b,'ok'));later(4300,()=>wn(c,'runn'));later(6000,()=>wn(c,'ok'));}
+  },
+  appr(s,n){
+    const a=$('ap1'),b=$('ap2');wn(a);wn(b);
+    if(n===0){wn(a,'wait');wn(b,'wait');return;}
+    wn(a,'ok');a.querySelector('small').textContent='approved';later(400,()=>wn(b,'runn'));later(2100,()=>wn(b,'ok'));
+  }
+};
+const autoRun=s=>{const nodes=[...s.querySelectorAll('[data-run]')];if(!nodes.length)return;nodes.forEach(e=>wn(e));
+  const maxW=Math.max(...nodes.map(e=>+e.dataset.run));
+  for(let w=0;w<=maxW;w++){later(500+w*1900,()=>nodes.filter(e=>+e.dataset.run===w).forEach(e=>wn(e,'runn')));later(500+w*1900+1650,()=>nodes.filter(e=>+e.dataset.run===w).forEach(e=>wn(e,'ok')));}
+};
+
+const ids=s=>new Set([...s.querySelectorAll('[data-m]')].map(e=>e.dataset.m));
+const setNames=(on,a,b)=>{const A=on?ids(a):new Set(),B=on?ids(b):new Set();document.querySelectorAll('[data-m]').forEach(el=>{const m=el.dataset.m;el.style.viewTransitionName=(A.has(m)&&B.has(m))?'m-'+m:'';});};
+const replay=s=>{s.classList.remove('play');void s.offsetWidth;s.classList.add('play');};
+const maxStep=s=>+(s.dataset.steps||0);
+const setStep=(s,n)=>{clearT();s.dataset.step=n;for(let k=1;k<=8;k++)s.classList.toggle('s'+k,k<=n);const h=hooks[s.dataset.hook];if(h)h(s,n);};
+
+const ui=()=>{
+  $('count').textContent=`${i+1} / ${slides.length}`;
+  $('name').textContent=slides[i].dataset.name||'';
+  $('prog').style.width=`${(i+1)/slides.length*100}%`;
+};
+
+const go=n=>{
+  if(n<0||n>=slides.length||n===i) return;
+  const from=slides[i], to=slides[n], dir=n>i?'fwd':'back';
+  const morph=from.classList.contains('morph')&&to.classList.contains('morph')&&Math.abs(n-i)===1;
+  root.dataset.tx=morph?'morph':((dir==='fwd'?to.dataset.tx:from.dataset.tx)||'fade');
+  root.dataset.dir=dir;
+  const swap=()=>{from.classList.remove('active');setStep(to,dir==='back'?maxStep(to):0);to.classList.add('active');i=n;replay(to);autoRun(to);ui();};
+  setNames(morph,from,to);
+  if(!canVT){swap();setNames(false);return;}
+  document.startViewTransition(swap).finished.finally(()=>setNames(false));
+};
+
+const next=()=>{const s=slides[i],st=+(s.dataset.step||0);if(st<maxStep(s)){setStep(s,st+1);return;}go(i+1);};
+const prev=()=>{const s=slides[i],st=+(s.dataset.step||0);if(st>0){setStep(s,st-1);return;}go(i-1);};
+
+$('next').addEventListener('click',next);
+$('prev').addEventListener('click',prev);
+stage.addEventListener('click',next);
+document.addEventListener('keydown',e=>{
+  if(['ArrowRight','PageDown',' ','Enter'].includes(e.key)){e.preventDefault();next();}
+  else if(['ArrowLeft','PageUp','Backspace'].includes(e.key)){e.preventDefault();prev();}
+  else if(e.key==='Home') go(0); else if(e.key==='End') go(slides.length-1);
+});
+
+slides.forEach(s=>{s.dataset.step=0;const h=hooks[s.dataset.hook];if(h)h(s,0);});
+slides[0].classList.add('active');ui();fit();
+}
+</script>
+</body>
+</html>

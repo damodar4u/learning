@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Constructed Inventory, Animated</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600&family=Sofia+Sans+Condensed:wght@800&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+/* VOICE: beginner-friendly teaching deck built on the team's own environment layout
+   IDEA: three input inventories feed a "constructor" that prints a new inventory
+   PICTURE: input boxes on the left, source vars in the middle with the focused lines lit, built groups on the right
+   COLOUR and TYPE: amber = what we're focusing on, red = group names, teal/blue/grey = input inventories; Sofia Sans Condensed + Instrument Sans
+   LAYOUT: fixed 16:9 stage scaled to fit, toolbar with arrows and a go-to-slide box */
+
+:root{color-scheme:light dark;--bg:light-dark(#fff,#120d0b);--ink:light-dark(#141414,#f3eee9);--mute:light-dark(#6b6b6b,#a59c94);--line:light-dark(#e3dfdb,#2f2622);--soft:light-dark(#f6f3f0,#1c1512);--v:#e5251b;--t:#1d6f86;--k:light-dark(#141414,#efe9e3);--kk:light-dark(#fff,#141414);--g:light-dark(#8b8580,#7d746d);--ok:#1f8a4c;--page:light-dark(#ebe8e5,#070504)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0;margin:0}
+html,body{height:100%}
+body{background:var(--page);color:var(--ink);font:17px/1.5 "Instrument Sans",system-ui,sans-serif;overflow:hidden}
+h1,h2,.big{font-family:"Sofia Sans Condensed",system-ui,sans-serif;font-weight:800;line-height:1.05;text-wrap:balance}
+h1{font-size:92px}h2{font-size:52px}
+code,.mono{font-family:"JetBrains Mono",ui-monospace,monospace}
+#view{position:fixed;inset:0 0 64px;display:grid;place-items:center}
+#stage{width:1280px;height:720px;position:relative;background:var(--bg);border-radius:12px;overflow:hidden;box-shadow:0 12px 50px rgb(0 0 0/.18);view-transition-name:stage;flex:none}
+.slide{position:absolute;inset:0;padding:64px 88px;display:none}
+.slide.active{display:block}
+.tag{display:inline-block;font-size:15px;font-weight:600;color:var(--v);margin-bottom:10px}
+.lead{font-size:21px;color:var(--mute);max-width:32em;margin-top:14px}
+.abs{position:absolute}
+.cap{position:absolute;left:88px;bottom:40px;color:var(--mute);font-size:18px;max-width:54em}
+.cap b{color:var(--ink)}
+
+#bar{position:fixed;left:0;right:0;bottom:0;height:64px;display:flex;align-items:center;gap:12px;padding:0 20px;background:var(--bg);border-top:1px solid var(--line)}
+#prog{position:absolute;left:0;top:-1px;height:3px;background:var(--v);transition:width .4s}
+button{font:600 15px "Instrument Sans",sans-serif;min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+button:focus-visible{outline:3px solid var(--v);outline-offset:2px}
+#count{font-variant-numeric:tabular-nums;color:var(--mute);min-width:60px;text-align:center}
+#name{flex:1;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#hint{font-size:14px;color:var(--mute)}
+@media(max-width:600px){#name,#hint{display:none}}
+
+/* slide transitions */
+::view-transition-old(root),::view-transition-new(root){animation:none}
+::view-transition-group(*){animation-duration:.9s;animation-timing-function:cubic-bezier(.2,.8,.2,1)}
+::view-transition-image-pair(stage){overflow:hidden;border-radius:12px}
+::view-transition-old(stage),::view-transition-new(stage){animation-duration:.7s;animation-timing-function:cubic-bezier(.2,.8,.2,1);animation-fill-mode:both}
+html[data-tx=fade]::view-transition-old(stage){animation-name:fadeOut}
+html[data-tx=fade]::view-transition-new(stage){animation-name:fadeIn}
+html[data-tx=push]::view-transition-old(stage){animation-name:outL}
+html[data-tx=push]::view-transition-new(stage){animation-name:inR}
+html[data-tx=push][data-dir=back]::view-transition-old(stage){animation-name:outR}
+html[data-tx=push][data-dir=back]::view-transition-new(stage){animation-name:inL}
+html[data-tx=zoom]::view-transition-old(stage){animation-name:zoomOut}
+html[data-tx=zoom]::view-transition-new(stage){animation-name:zoomIn}
+html[data-tx=wipe]::view-transition-old(stage){animation:none}
+html[data-tx=wipe]::view-transition-new(stage){animation:wipeIn .8s cubic-bezier(.7,0,.3,1) both}
+html[data-tx=morph]::view-transition-old(stage){animation:fadeOut .3s both}
+html[data-tx=morph]::view-transition-new(stage){animation:fadeIn .45s .3s both}
+@keyframes fadeOut{to{opacity:0}}@keyframes fadeIn{from{opacity:0}}
+@keyframes outL{to{transform:translateX(-100%)}}@keyframes inR{from{transform:translateX(100%)}}
+@keyframes outR{to{transform:translateX(100%)}}@keyframes inL{from{transform:translateX(-100%)}}
+@keyframes zoomOut{to{opacity:0;transform:scale(1.3)}}@keyframes zoomIn{from{opacity:0;transform:scale(.7)}}
+@keyframes wipeIn{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}
+
+/* entrance effects */
+.play [data-fx]{animation-duration:.8s;animation-fill-mode:both;animation-delay:var(--d,0s);animation-timing-function:cubic-bezier(.2,.8,.2,1)}
+.play [data-fx=up]{animation-name:upIn}
+.play [data-fx=pop]{animation-name:popIn}
+.play [data-fx=left]{animation-name:leftIn}
+.play [data-fx=drop]{animation-name:dropIn;animation-timing-function:cubic-bezier(.3,1.4,.5,1)}
+@keyframes upIn{from{transform:translateY(36px);opacity:0}}
+@keyframes leftIn{from{transform:translateX(-60px);opacity:0}}
+@keyframes popIn{0%{transform:scale(0);opacity:0}70%{transform:scale(1.08);opacity:1}100%{transform:scale(1)}}
+@keyframes dropIn{from{transform:translateY(-300px);opacity:0}}
+@keyframes shake1{0%,100%{transform:none}20%,60%{transform:translateX(-8px)}40%,80%{transform:translateX(8px)}}
+@keyframes show{to{opacity:1}}
+
+/* step reveals (s1..s8 are added to the slide as you press →) */
+.su{opacity:0;transform:translateY(24px);transition:opacity .5s,transform .6s cubic-bezier(.2,.8,.2,1)}
+.s1 .su1,.s2 .su2,.s3 .su3,.s4 .su4,.s5 .su5,.s6 .su6{opacity:1;transform:none}
+
+/* ---------- hover zoom (uses the separate `scale` property so it never fights animations) ---------- */
+.zoom{transition:scale .25s cubic-bezier(.2,.8,.2,1),box-shadow .25s;cursor:zoom-in}
+.zoom:hover{scale:1.04;box-shadow:0 14px 40px rgb(0 0 0/.16);z-index:6;position:relative}
+.abs.zoom:hover,.ibox.zoom:hover,.out.zoom:hover,.code.zoom:hover{position:absolute}
+/* ---------- spotlight ---------- */
+.spot-on .ln:not(.fl){opacity:.4}
+.ln{display:block;padding:0 10px 0 2.2em;text-indent:-1.6em;margin:0 -10px;border-radius:5px;white-space:pre-wrap;overflow-wrap:anywhere;transition:opacity .3s,background .3s,box-shadow .3s}
+.ln.fl{background:rgb(242 169 0/.22);box-shadow:inset 4px 0 0 #f2a900}
+.ring{outline:3px solid #f2a900;outline-offset:4px;border-radius:12px;transition:outline-color .3s}
+/* ---------- the three input inventories ---------- */
+.ibox{position:absolute;left:88px;width:330px;border-radius:14px;border:2px solid var(--line);background:var(--bg);padding:10px 12px;transition:opacity .35s,border-color .35s}
+.ibox h4{font:600 14px "Instrument Sans",sans-serif;display:flex;justify-content:space-between;margin-bottom:8px}
+.ibox h4 span{color:var(--mute);font-weight:400}
+.ibox.off{opacity:.28}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.hc{position:relative;font:500 13px "JetBrains Mono",monospace;padding:5px 9px;border-radius:7px;border:1.5px solid var(--line);background:var(--soft);transition:scale .2s,background .3s,border-color .3s,color .3s,opacity .3s;cursor:help}
+.hc:hover{scale:1.25;z-index:20}
+.hc:hover::after{content:attr(data-tip);position:absolute;left:50%;top:calc(100% + 8px);transform:translateX(-50%);white-space:pre;background:#16110f;color:#efe9e3;font:500 11px/1.5 "JetBrains Mono",monospace;padding:8px 10px;border-radius:8px;z-index:30;box-shadow:0 8px 24px rgb(0 0 0/.3)}
+.hc.hit{background:#f2a900;border-color:#c98a00;color:#141414}
+.hc.dim{opacity:.3}
+.i0 .hc{border-left:4px solid #2f6fd6}.i1 .hc{border-left:4px solid var(--t)}.i2 .hc{border-left:4px solid var(--g)}
+/* ---------- code + limit ---------- */
+.code{position:absolute;left:446px;top:186px;width:370px;background:#16110f;color:#efe9e3;border-radius:14px;padding:16px 20px;font:500 14px/1.85 "JetBrains Mono",monospace;overflow:hidden}
+.code .cap2{display:block;color:#8b8580;font-size:12px;margin-bottom:6px}
+.limit{position:absolute;left:446px;width:370px;display:flex;align-items:center;gap:10px;font:500 15px "JetBrains Mono",monospace}
+.limit label{font:600 14px "Instrument Sans",sans-serif;color:var(--mute)}
+.limit div{flex:1;padding:8px 12px;border:2px solid var(--k);border-radius:9px;background:var(--bg);min-height:40px;transition:background .3s}
+.limit.fl div{background:rgb(242 169 0/.22);border-color:#f2a900}
+.err{position:absolute;left:446px;width:370px;padding:10px 14px;border-radius:10px;background:var(--v);color:#fff;font:500 13px "JetBrains Mono",monospace;animation:shake1 .5s 2}
+/* ---------- output constructed inventory ---------- */
+.out{position:absolute;left:844px;top:180px;width:348px;min-height:420px;border:3px solid var(--k);border-radius:16px;padding:12px 14px;background:var(--bg)}
+.out>h4{font:800 22px "Sofia Sans Condensed",sans-serif;margin-bottom:8px}
+.grp{margin-bottom:9px;animation:popIn .45s both}
+.grp b{display:block;font:600 13px "JetBrains Mono",monospace;color:var(--v);margin-bottom:4px}
+.grp b span{color:var(--mute);font-weight:400}
+.grp .hc{font-size:12px;padding:3px 7px}
+.vrow{display:grid;grid-template-columns:96px minmax(0,1fr);gap:8px;font:500 12.5px "JetBrains Mono",monospace;padding:4px 0;border-bottom:1px dashed var(--line);animation:upIn .4s both}
+.vrow span{color:var(--t)}
+.empty{color:var(--mute);font-size:15px;padding:18px 4px}
+.note{position:absolute;left:88px;right:88px;bottom:24px;font-size:17px;color:var(--mute)}
+.note b{color:var(--ink)}
+.arrowflow{position:absolute;top:378px;font:800 34px "Sofia Sans Condensed",sans-serif;color:#f2a900}
+/* ---------- misc slides ---------- */
+.formf{position:absolute;left:88px;top:170px;width:560px;border:2px solid var(--line);border-radius:16px;padding:18px 22px}
+.ff{padding:6px 12px;border-radius:10px;margin-bottom:4px;transition:opacity .3s,background .3s}
+.ff b{display:block;font-size:17px}
+.ff span{font-size:14px;color:var(--mute)}
+.ff div{margin-top:3px;border:2px solid var(--line);border-radius:8px;padding:6px 10px;font:500 14px "JetBrains Mono",monospace;background:var(--bg)}
+.spot-on .ff:not(.fl){opacity:.35}
+.ff.fl{background:rgb(242 169 0/.16);box-shadow:inset 4px 0 0 #f2a900}
+.side{position:absolute;left:700px;top:200px;width:492px;font-size:19px;color:var(--mute)}
+.side b{color:var(--ink)}
+.side p{transition:opacity .3s}
+.tbl{position:absolute;left:88px;top:186px;width:1104px;border-collapse:collapse;font-size:16px}
+.tbl th{text-align:left;font-size:13px;color:var(--mute);padding:8px 12px;border-bottom:2px solid var(--k)}
+.tbl td{padding:9px 12px;border-bottom:1px solid var(--line);font-family:"JetBrains Mono",monospace;font-size:15px}
+.tbl tr{transition:background .2s,scale .2s}
+.tbl tbody tr:hover,.tbl tr.sel{background:rgb(242 169 0/.2)}
+.flow{position:absolute;top:250px;width:250px;height:150px;border-radius:16px;border:2px solid var(--line);padding:16px 18px;transition:opacity .35s,border-color .35s,background .35s}
+.flow b{display:block;font:800 24px "Sofia Sans Condensed",sans-serif}
+.flow span{font-size:14px;color:var(--mute)}
+.spot-on .flow:not(.fl){opacity:.35}
+.flow.fl{border-color:#f2a900;background:rgb(242 169 0/.1)}
+.vs2{position:absolute;top:190px;width:530px;border-radius:16px;border:2px solid var(--line);padding:20px 24px}
+.vs2 h3{font:800 30px "Sofia Sans Condensed",sans-serif}
+.vs2 li{margin:8px 0 0 18px;font-size:16px}
+.cheat{position:absolute;left:88px;width:1104px;top:170px;border-collapse:collapse;font-size:15.5px}
+.cheat td{padding:6px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+.cheat td:first-child{font-weight:600;width:34%}
+.cheat td:nth-child(2){font-family:"JetBrains Mono",monospace;font-size:14px;color:var(--v)}
+.cheat th{text-align:left;font-size:13px;color:var(--mute);padding:6px 12px;border-bottom:2px solid var(--k)}
+.cheat tr:hover td{background:rgb(242 169 0/.14)}
+/* ---------- toolbar page jump ---------- */
+#jump{display:flex;align-items:center;gap:6px;font-size:14px;color:var(--mute)}
+#jump input{width:64px;min-height:44px;font:600 16px "Instrument Sans",sans-serif;text-align:center;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+#jump input:focus-visible{outline:3px solid var(--v);outline-offset:2px}
+#hint{display:none}
+@media (prefers-reduced-motion:reduce){.zoom:hover,.hc:hover{scale:1}}
+</style>
+</head>
+<body>
+<div id="view"><div id="stage">
+
+<!-- 1 TITLE -->
+<section class="slide play" data-tx="fade" data-name="Title">
+  <div class="abs" style="left:88px;top:150px;width:600px">
+    <span class="tag" data-fx="up">Ansible Automation Platform</span>
+    <h1 data-fx="up" style="--d:.1s;font-size:76px">Constructed inventory, every use case</h1>
+    <p class="lead" data-fx="up" style="--d:.25s">Merge inventories, filter them, and build your own groups and variables, all before a job starts.</p>
+    <p class="lead" data-fx="up" style="--d:.4s;font-size:16px">Tip: hover over any host to zoom in and see its variables. Type a slide number in the toolbar to jump.</p>
+  </div>
+  <div class="ibox i0 zoom" data-fx="left" style="left:760px;top:170px;width:200px;--d:.3s"><h4>Cloud nonprod</h4><div class="chips"><span class="hc">cl-dev1</span><span class="hc">cl-ditx1</span></div></div>
+  <div class="ibox i1 zoom" data-fx="left" style="left:760px;top:290px;width:200px;--d:.45s"><h4>On-prem nonprod</h4><div class="chips"><span class="hc">op-uat1</span><span class="hc">op-pit1</span></div></div>
+  <div class="ibox i2 zoom" data-fx="left" style="left:760px;top:410px;width:200px;--d:.6s"><h4>Prod</h4><div class="chips"><span class="hc">cl-prd1</span></div></div>
+  <div class="arrowflow" data-fx="pop" style="left:975px;top:300px;--d:.9s">→</div>
+  <div class="out zoom" data-fx="pop" style="left:1020px;top:230px;width:172px;min-height:200px;--d:1.1s"><h4>Constructed</h4><div class="grp"><b>is_nonprod</b></div><div class="grp"><b>env_uat</b></div><div class="grp"><b>wave_1</b></div></div>
+</section>
+
+<!-- 2 WHY -->
+<section class="slide" data-tx="push" data-steps="2" data-hook="why" data-name="Why it exists (press → twice)">
+  <span class="tag">The problem</span><h2>A job template takes one inventory</h2>
+  <div data-uc-inputs></div>
+  <div class="abs zoom" id="whyjt" style="left:560px;top:300px;width:230px;border:2px solid var(--k);border-radius:14px;padding:16px 18px"><b style="font-size:20px">Job template</b><br><span style="color:var(--mute);font-size:15px">Inventory: <code>one of them</code></span></div>
+  <div class="out zoom" id="whyout" style="opacity:0;transition:opacity .5s"><h4>Constructed: all-servers</h4><div class="grp"><b>all <span>(9)</span></b><div class="chips" id="whyall"></div></div></div>
+  <p class="note" id="whyx"></p>
+</section>
+
+<!-- 3 ANATOMY -->
+<section class="slide" data-tx="push" data-steps="5" data-hook="anat" data-name="The fields (press → five times)">
+  <span class="tag">Creating one</span><h2>Five fields, three that matter</h2>
+  <div class="formf zoom">
+    <div class="ff" data-f="1"><b>Input inventories <em style="color:var(--v);font-style:normal">required</em></b><span>One or more normal inventories to copy hosts and groups from</span><div>Cloud nonprod, On-prem nonprod, Prod</div></div>
+    <div class="ff" data-f="2"><b>Limit</b><span>A host pattern that filters the result</span><div>is_nonprod:&amp;is_onprem</div></div>
+    <div class="ff" data-f="3"><b>Source vars</b><span>YAML for the <code>constructed</code> plugin: groups, keyed_groups, compose</span><div>plugin: constructed …</div></div>
+    <div class="ff" data-f="4"><b>Update cache timeout</b><span>Seconds to reuse the last build instead of rebuilding</span><div>300</div></div>
+    <div class="ff" data-f="5"><b>Verbosity</b><span>Log detail for the inventory update</span><div>1 (verbose)</div></div>
+  </div>
+  <div class="side" id="anx"></div>
+</section>
+
+<!-- 4 MEET THE HOSTS -->
+<section class="slide" data-tx="fade" data-name="Meet our sample hosts">
+  <span class="tag">Sample data used on every slide</span><h2>Your layout, as sample hosts</h2>
+  <table class="tbl" data-fx="up" style="--d:.1s"><thead><tr><th>Host</th><th>Input inventory</th><th>Group</th><th>env</th><th>tier</th><th>location</th><th>os</th><th>state</th></tr></thead><tbody id="htbl"></tbody></table>
+  <p class="cap">Hover over a row to highlight it. <b>env</b>, <b>tier</b>, <b>location</b>, <b>os</b> and <b>state</b> are host variables. A cloud inventory would get them from resource tags, on-prem from the inventory file. One host per environment keeps the slides readable.</p>
+</section>
+
+<!-- 5 COMBINE -->
+<section class="slide" data-tx="push" data-uc="combine" data-name="Use case 1: just combine (press → three times)">
+  <span class="tag">Use case 1 · Merge</span><h2>Just combine inventories</h2>
+</section>
+
+<!-- 6 LIMIT -->
+<section class="slide" data-tx="push" data-uc="limit" data-name="Use case 2: filter with limit (press → three times)">
+  <span class="tag">Use case 2 · Limit</span><h2>Filter with a host pattern</h2>
+</section>
+
+<!-- 7 GROUPS -->
+<section class="slide" data-tx="push" data-uc="groups" data-name="Use case 3: groups from conditions (press → three times)">
+  <span class="tag">Use case 3 · groups</span><h2>Build groups from conditions</h2>
+</section>
+
+<!-- 8 KEYED -->
+<section class="slide" data-tx="push" data-uc="keyed" data-name="Use case 4: keyed_groups (press → three times)">
+  <span class="tag">Use case 4 · keyed_groups</span><h2>One group per value, automatically</h2>
+</section>
+
+<!-- 9 COMPOSE -->
+<section class="slide" data-tx="push" data-uc="compose" data-name="Use case 5: compose variables (press → three times)">
+  <span class="tag">Use case 5 · compose</span><h2>Create or override host variables</h2>
+</section>
+
+<!-- 10 STRICT -->
+<section class="slide" data-tx="push" data-uc="strict" data-name="Use case 6: missing variables and strict (press → three times)">
+  <span class="tag">Use case 6 · strict + default</span><h2>When some hosts lack a variable</h2>
+</section>
+
+<!-- 11 GROUP VARS -->
+<section class="slide" data-tx="push" data-uc="nested" data-name="Use case 7: group variables and nested groups (press → twice)">
+  <span class="tag">Use case 7 · Nested groups</span><h2>Filter on variables inherited from groups</h2>
+</section>
+
+<!-- 12 FACTS -->
+<section class="slide" data-tx="push" data-uc="facts" data-name="Use case 8: groups from gathered facts (press → three times)">
+  <span class="tag">Use case 8 · Facts</span><h2>Group by what the host really is</h2>
+</section>
+
+<!-- 13 LIFECYCLE -->
+<section class="slide" data-tx="wipe" data-steps="4" data-hook="life" data-name="What happens when a job launches (press → four times)">
+  <span class="tag">Behind the scenes</span><h2>What happens when you press Launch</h2>
+  <div class="flow zoom" data-f="1" style="left:88px"><b>1 · Launch</b><span>A job template that uses the constructed inventory is started.</span></div>
+  <div class="flow zoom" data-f="2" style="left:370px"><b>2 · Inventory update</b><span><code>ansible-inventory</code> reads the inputs and applies source vars and limit.</span></div>
+  <div class="flow zoom" data-f="3" style="left:652px"><b>3 · Cache check</b><span>If the last build is newer than the cache timeout, step 2 is skipped.</span></div>
+  <div class="flow zoom" data-f="4" style="left:934px;width:258px"><b>4 · Job runs</b><span>Against the copies of hosts and groups that were just built.</span></div>
+  <div class="side" id="lfx" style="left:88px;top:440px;width:1104px"></div>
+</section>
+
+<!-- 14 DEBUG -->
+<section class="slide" data-tx="push" data-name="Debugging tips">
+  <span class="tag">When a group comes out empty</span><h2>Debug it like this</h2>
+  <div class="code zoom" style="left:88px;top:190px;width:560px;font-size:15px"><span class="cap2">source vars</span><span class="ln">plugin: constructed</span><span class="ln fl">strict: true            # errors show up in the update log</span><span class="ln">groups:</span><span class="ln">  stopped_np: state | default("running") == "shutdown" and tier == "nonprod"</span><span class="ln fl">compose:                # temporary: print the pieces</span><span class="ln fl">  dbg_state: state | default("running")</span><span class="ln fl">  dbg_is_nonprod: tier == "nonprod"</span></div>
+  <div class="side" style="left:700px;top:190px">
+    <p data-fx="left" style="--d:.2s"><b>1. strict: true</b> makes template mistakes fail the update loudly, instead of quietly dropping hosts.</p>
+    <p data-fx="left" style="--d:.4s;margin-top:14px"><b>2. | default(…)</b> stops hosts that lack a variable from breaking the build.</p>
+    <p data-fx="left" style="--d:.6s;margin-top:14px"><b>3. compose</b> temporary variables, then open a host to see what each piece evaluated to.</p>
+    <p data-fx="left" style="--d:.8s;margin-top:14px"><b>4. Blank limit</b> while debugging, so every host is there to inspect.</p>
+  </div>
+</section>
+
+<!-- 15 SMART VS CONSTRUCTED -->
+<section class="slide" data-tx="zoom" data-name="Compared with smart inventory">
+  <span class="tag">If you used Smart Inventory before</span><h2>Constructed replaces Smart Inventory</h2>
+  <div class="vs2 zoom" data-fx="left" style="left:88px;--d:.1s"><h3 style="color:var(--g)">Smart inventory (older)</h3><ul><li>Filters hosts with a search-style <code>host_filter</code></li><li>No new groups</li><li>No new variables</li></ul></div>
+  <div class="vs2 zoom" data-fx="left" style="left:662px;--d:.3s;border-color:#f2a900"><h3>Constructed inventory</h3><ul><li>Filters with normal Ansible host patterns</li><li>Builds groups with <code>groups</code> and <code>keyed_groups</code></li><li>Builds variables with <code>compose</code></li><li>Uses Jinja, the same syntax as your playbooks</li><li>Hosts are copies and don't count again toward your license</li></ul></div>
+</section>
+
+<!-- 16 REAL EXAMPLE -->
+<section class="slide" data-tx="push" data-steps="4" data-hook="real" data-name="Putting it together (press → four times)">
+  <span class="tag">Real-world example</span><h2>Patch running nonprod RHEL 9</h2>
+  <div class="code zoom" style="left:88px;top:180px;width:620px;font-size:14.5px"><span class="cap2">source vars</span><span class="ln">plugin: constructed</span><span class="ln">strict: true</span><span class="ln">compose:</span><span class="ln">  ansible_host: private_ip | default(inventory_hostname)</span><span class="ln">groups:</span><span class="ln">  is_nonprod: tier == "nonprod"</span><span class="ln">  is_rhel9: os == "RHEL 9"</span><span class="ln">  stopped: state | default("running") == "shutdown"</span><span class="ln">keyed_groups:</span><span class="ln">  - key: env</span><span class="ln">    prefix: env</span><span class="ln" style="margin-top:8px;color:#f2a900">limit: is_nonprod:&amp;is_rhel9:!stopped</span></div>
+  <div class="out zoom" style="left:760px;top:180px;width:432px;min-height:200px"><h4>Result</h4><div id="realout"></div></div>
+  <div class="side" id="rlx" style="left:760px;top:420px;width:432px;font-size:17px"></div>
+</section>
+
+<!-- TARGETS FOR YOUR LAYOUT -->
+<section class="slide" data-tx="push" data-name="Common targets for your layout (hover a row)">
+  <span class="tag">Your layout · hover a row</span><h2>Which limit gets me which servers?</h2>
+  <div id="tgthosts"></div>
+  <table class="tbl" id="tgt" style="left:446px;top:180px;width:746px;cursor:pointer"></table>
+  <p class="note">These assume the source vars from the previous slides: is_nonprod, is_onprem, stopped, and keyed groups for env, location (<code>loc_</code>), tier and patch_wave.</p>
+</section>
+
+<!-- 17 CHEAT -->
+<section class="slide" data-tx="push" data-name="Cheat sheet">
+  <span class="tag">Cheat sheet · hover a row</span>
+  <table class="cheat" data-fx="up" style="--d:.1s">
+    <tr><th>I want to…</th><th>Use</th><th>Notes</th></tr>
+    <tr><td>Target hosts from several inventories</td><td>Input inventories only</td><td>Groups with the same name merge</td></tr>
+    <tr><td>Keep only some hosts</td><td>limit: dev:ditx, all:!prod</td><td>Any Ansible host pattern; can use built groups</td></tr>
+    <tr><td>Group by a condition</td><td>groups: is_nonprod: tier == "nonprod"</td><td>Any Jinja expression that is true or false</td></tr>
+    <tr><td>One group per value</td><td>keyed_groups: key: env</td><td>prefix + "_" + value, e.g. env_uat</td></tr>
+    <tr><td>Both conditions at once</td><td>limit: is_nonprod:&amp;is_onprem</td><td>Build two groups, intersect in limit</td></tr>
+    <tr><td>Exclude something</td><td>limit: all:!stopped</td><td>Build the group first, then exclude it</td></tr>
+    <tr><td>Set or fix a variable</td><td>compose: patch_wave: {…}[env]</td><td>Runs before groups, so groups can use it</td></tr>
+    <tr><td>Handle missing variables</td><td>| default("running")</td><td>With strict: true, missing vars fail the update</td></tr>
+    <tr><td>Use group variables</td><td>patch_tier | default("")</td><td>Inherited from parent groups too</td></tr>
+    <tr><td>Group by OS or CPU</td><td>ansible_distribution_major_version</td><td>Needs facts stored by an earlier job</td></tr>
+    <tr><td>Make updates faster</td><td>Update cache timeout</td><td>Reuses the last build for that many seconds</td></tr>
+  </table>
+</section>
+
+</div></div>
+<div id="bar">
+  <div id="prog"></div>
+  <button id="prev" type="button" aria-label="Previous slide">←</button>
+  <span id="count"></span>
+  <button id="next" type="button" aria-label="Next slide">→</button>
+  <form id="jump"><label for="jumpin">Go to</label><input id="jumpin" type="number" min="1" inputmode="numeric" aria-label="Slide number"><button type="submit">Go</button></form>
+  <span id="name"></span>
+  <span id="hint"></span>
+</div>
+<script>
+{
+const root=document.documentElement, stage=document.getElementById('stage'), view=document.getElementById('view');
+const slides=[...document.querySelectorAll('.slide')];
+const canVT=!!document.startViewTransition;
+const $=id=>document.getElementById(id);
+const esc=t=>String(t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let i=0;
+
+const fit=()=>{const s=Math.min(view.clientWidth/1300,view.clientHeight/740);stage.style.transform=`scale(${s})`;};
+const ro=new ResizeObserver(fit);ro.observe(view);
+
+/* ---------- sample data: nonprod (cloud: dev, ditx · on-prem: uat, motx, pit, mot, stage) + prod ---------- */
+const INV=['Cloud nonprod','On-prem nonprod','Prod'];
+const H=[
+ {n:'cl-dev1',inv:0,g:'dev',v:{env:'dev',tier:'nonprod',location:'cloud',os:'RHEL 9',private_ip:'10.1.0.4'},f:{maj:'9',cpu:'GenuineIntel'}},
+ {n:'cl-ditx1',inv:0,g:'ditx',v:{env:'ditx',tier:'nonprod',location:'cloud',os:'RHEL 9',private_ip:'10.1.1.4'},f:{maj:'9',cpu:'GenuineIntel'}},
+ {n:'op-uat1',inv:1,g:'uat',v:{env:'uat',tier:'nonprod',location:'onprem',os:'RHEL 8',private_ip:'172.16.1.11'},f:{maj:'8',cpu:'GenuineIntel'}},
+ {n:'op-motx1',inv:1,g:'motx',v:{env:'motx',tier:'nonprod',location:'onprem',os:'RHEL 9',private_ip:'172.16.1.12'},f:{maj:'9',cpu:'AuthenticAMD'}},
+ {n:'op-pit1',inv:1,g:'pit',v:{env:'pit',tier:'nonprod',location:'onprem',os:'RHEL 9',private_ip:'172.16.1.13',state:'shutdown'}},
+ {n:'op-mot1',inv:1,g:'mot',v:{env:'mot',tier:'nonprod',location:'onprem',os:'RHEL 8',private_ip:'172.16.1.14'},f:{maj:'8',cpu:'AuthenticAMD'}},
+ {n:'op-stg1',inv:1,g:'stage',v:{env:'stage',tier:'nonprod',location:'onprem',os:'Windows',private_ip:'172.16.1.15'}},
+ {n:'cl-prd1',inv:2,g:'prod',v:{env:'prod',tier:'prod',location:'cloud',os:'RHEL 9',private_ip:'10.9.0.4'},f:{maj:'9',cpu:'GenuineIntel'}},
+ {n:'op-prd1',inv:2,g:'prod',v:{env:'prod',tier:'prod',location:'onprem',os:'RHEL 9'},f:{maj:'9',cpu:'AuthenticAMD'}}];
+const WAVE={dev:1,ditx:1,uat:2,motx:2,pit:2,mot:3,stage:3,prod:4};
+const tip=h=>Object.entries(h.v).map(([k,v])=>`${k}: ${v}`).join('\n')+`\ngroup: ${h.g}`+(h.n==='op-stg1'?'\nparent group: critical (patch_tier: "1")':'');
+const chip=n=>{const h=H.find(x=>x.n===n);return `<span class="hc" data-h="${n}" data-tip="${esc(tip(h))}">${n}</span>`;};
+const ALL=H.map(h=>h.n), by=f=>H.filter(f).map(h=>h.n);
+const NP=by(h=>h.v.tier==='nonprod'), ONP=by(h=>h.v.tier==='nonprod'&&h.v.location==='onprem');
+
+/* input inventory boxes, injected into every use-case slide */
+const TOPS=[180,300,468];
+const inputsHTML=()=>INV.map((t,k)=>`<div class="ibox i${k} zoom" data-inv="${k}" style="top:${TOPS[k]}px"><h4>${t}<span>${H.filter(h=>h.inv===k).length} hosts</span></h4><div class="chips">${H.filter(h=>h.inv===k).map(h=>chip(h.n)).join('')}</div></div>`).join('');
+const setInputs=(s,{inv=[0,1,2],hit=null})=>{
+  s.querySelectorAll('.ibox').forEach(b=>b.classList.toggle('off',!inv.includes(+b.dataset.inv)));
+  s.querySelectorAll('.ibox .hc').forEach(c=>{const on=hit&&hit.includes(c.dataset.h);c.classList.toggle('hit',!!on);c.classList.toggle('dim',!!hit&&!on);});
+};
+const envs=['dev','ditx','uat','motx','pit','mot','stage','prod'];
+
+/* ---------- use-case definitions ---------- */
+const UC={
+ combine:{code:['plugin: constructed'],limit:true,steps:[
+  {inv:[],out:null,note:'Start with nothing. Press → to add your input inventories one at a time.'},
+  {inv:[0],hit:by(h=>h.inv===0),out:[['all',by(h=>h.inv===0)],['dev',['cl-dev1']],['ditx',['cl-ditx1']]],note:'Add <b>Cloud nonprod</b>: the dev and ditx groups are copied in.'},
+  {inv:[0,1],hit:NP,out:[['all',NP],['dev',['cl-dev1']],['ditx',['cl-ditx1']],['uat',['op-uat1']],['motx',['op-motx1']],['pit',['op-pit1']],['mot',['op-mot1']],['stage',['op-stg1']]],note:'Add <b>On-prem nonprod</b>. All seven nonprod environments are now in one inventory, cloud and on-prem together.'},
+  {inv:[0,1,2],hit:ALL,out:[['all',ALL],['dev · ditx · uat · motx · pit · mot · stage',NP],['prod',['cl-prd1','op-prd1']]],note:'Add <b>Prod</b>. One job template can now reach every server. Groups with the same name merge. No source vars needed for this.'}]},
+ limit:{code:['plugin: constructed'],limit:true,steps:[
+  {lim:'',hit:ALL,out:[['all',ALL]],note:'Blank limit: every host from every input.'},
+  {lim:'uat',lf:1,hit:['op-uat1'],out:[['all',['op-uat1']],['uat',['op-uat1']]],note:'<b>A group name</b> keeps one environment.'},
+  {lim:'dev:ditx',lf:1,hit:['cl-dev1','cl-ditx1'],out:[['all',['cl-dev1','cl-ditx1']],['dev',['cl-dev1']],['ditx',['cl-ditx1']]],note:'<b>:</b> means OR: dev or ditx, which here is all of cloud nonprod.'},
+  {lim:'all:!prod',lf:1,hit:NP,out:[['all',NP]],note:'<b>:!</b> means NOT: everything except prod, which is all of nonprod. Hosts filtered out here are removed from the inventory entirely.'}]},
+ groups:{code:['plugin: constructed','strict: true','groups:','  is_nonprod: tier == "nonprod"','  is_onprem: location == "onprem"'],limit:true,steps:[
+  {hit:null,out:null,note:'<b>groups</b> adds a host to a group when a Jinja expression is true.'},
+  {f:[3],hit:NP,out:[['is_nonprod',NP]],note:'<b>is_nonprod</b>: all seven nonprod hosts, from both cloud and on-prem.'},
+  {f:[4],hit:by(h=>h.v.location==='onprem'),out:[['is_nonprod',NP],['is_onprem',by(h=>h.v.location==='onprem')]],note:'<b>is_onprem</b>: a second group that crosses nonprod and prod. A host can be in both.'},
+  {f:[3,4],lim:'is_nonprod:&is_onprem',lf:1,hit:ONP,out:[['all',ONP],['is_nonprod',ONP],['is_onprem',ONP]],note:'The recommended pattern: <b>build simple groups, then intersect them in limit</b> with <code>:&amp;</code>. Result: uat, motx, pit, mot and stage.'}]},
+ keyed:{code:['plugin: constructed','keyed_groups:','  - key: env','    prefix: env','  - key: location','    prefix: loc','  - key: tier','    prefix: tier'],limit:false,steps:[
+  {hit:null,out:null,note:'<b>keyed_groups</b> makes one group for each distinct value of a variable. You don\'t list the values yourself.'},
+  {f:[2,3],hit:ALL,out:envs.map(e=>['env_'+e,by(h=>h.v.env===e)]),note:'<b>key: env</b> → eight groups, env_dev to env_prod. Add a new environment and its group appears at the next build.'},
+  {f:[4,5],hit:ALL,out:['cloud','onprem'].map(r=>['loc_'+r,by(h=>h.v.location===r)]),note:'<b>key: location</b> → loc_cloud and loc_onprem. Name = prefix + "_" + value.'},
+  {f:[6,7],hit:ALL,out:['nonprod','prod'].map(r=>['tier_'+r,by(h=>h.v.tier===r)]),note:'<b>key: tier</b> → tier_nonprod and tier_prod. Combine any of these in limit, e.g. <code>tier_nonprod:&amp;loc_cloud</code>.'}]},
+ compose:{code:['plugin: constructed','compose:','  ansible_host: private_ip | default(inventory_hostname)','  patch_wave: {"dev":1,"ditx":1,"uat":2,"motx":2,"pit":2,"mot":3,"stage":3,"prod":4}[env]','keyed_groups:','  - key: patch_wave','    prefix: wave'],limit:false,steps:[
+  {hit:null,out:null,note:'<b>compose</b> sets host variables from Jinja expressions, without touching the original inventories.'},
+  {f:[2],hit:ALL,vars:H.map(h=>[h.n,'ansible_host = '+(h.v.private_ip||h.n)]),note:'<b>ansible_host</b>: connect over the private IP. Hosts without one keep their name.'},
+  {f:[3],hit:ALL,vars:H.map(h=>[h.n,`patch_wave = ${WAVE[h.v.env]}  (${h.v.env})`]),note:'<b>patch_wave</b>: your promotion order as a variable. dev and ditx first, prod last.'},
+  {f:[4,5,6],hit:ALL,out:[1,2,3,4].map(w=>['wave_'+w,by(h=>WAVE[h.v.env]===w)]),note:'compose runs <b>before</b> grouping, so keyed_groups can use the new variable: <b>wave_1</b> to <b>wave_4</b>. One patch workflow can run wave_1, then wave_2, and so on.'}]},
+ strict:{code:['plugin: constructed','strict: true','groups:','  stopped: state == "shutdown"'],limit:true,steps:[
+  {hit:['op-pit1'],out:null,note:'Only <b>op-pit1</b> has a <code>state</code> variable, because the pit box is powered off. What happens to the other eight?'},
+  {f:[3],hit:by(h=>!h.v.state),err:"Inventory update failed: 'state' is undefined",out:null,note:'With <b>strict: true</b>, the update <b>fails</b> on hosts missing the variable. Loud, but easy to spot.'},
+  {f:[3],code3:'  stopped: state | default("running") == "shutdown"',hit:['op-pit1'],out:[['stopped',['op-pit1']]],note:'Add <b>| default("running")</b>: hosts with no state count as running. With <code>strict: false</code> errors are ignored instead, which hides mistakes.'},
+  {f:[3],code3:'  stopped: state | default("running") == "shutdown"',lim:'all:!stopped',lf:1,hit:by(h=>h.n!=='op-pit1'),out:[['all',by(h=>h.n!=='op-pit1')],['stopped',[]]],note:'Then <b>exclude</b> the group in limit, so the job doesn\'t try to reach a host that is powered off.'}]},
+ nested:{code:['plugin: constructed','strict: true','groups:','  tier1: patch_tier | default("") == "1"'],limit:true,steps:[
+  {hit:['op-stg1'],out:null,note:'In the on-prem nonprod inventory, group <b>critical</b> sets <code>patch_tier: "1"</code>, and <b>stage</b> is its child. op-stg1 never sets the variable itself. Hover over it.'},
+  {f:[3],hit:['op-stg1'],out:[['tier1',['op-stg1']]],note:'Group variables are inherited, so <b>op-stg1</b> matches through its parent group. The other on-prem hosts aren\'t under critical.'},
+  {f:[3],lim:'tier1',lf:1,hit:['op-stg1'],out:[['all',['op-stg1']],['tier1',['op-stg1']]],note:'You can also filter on the parent group directly, <code>limit: critical</code>, which includes its child groups.'}]},
+ facts:{code:['plugin: constructed','strict: true','groups:','  rhel9_facts: ansible_distribution_major_version | default("") == "9"','  intel: "\'GenuineIntel\' in ansible_processor | default([])"'],limit:false,steps:[
+  {hit:null,out:[],empty:'No facts stored yet, so the groups are empty.',note:'Variables like <code>os</code> are what the inventory <b>says</b>. Facts are what the host <b>reports</b> about itself.'},
+  {hit:by(h=>h.f),out:[],empty:'Facts stored for 7 hosts. op-pit1 (powered off) and op-stg1 have none yet.',note:'Run any job with <b>gather_facts</b> and <b>Enable fact storage</b> on. AAP keeps the facts for later.'},
+  {f:[3],hit:by(h=>h.f&&h.f.maj==='9'),out:[['rhel9_facts',by(h=>h.f&&h.f.maj==='9')]],note:'<b>rhel9_facts</b>: hosts whose gathered facts say RHEL 9. Hosts with no stored facts are left out.'},
+  {f:[4],hit:by(h=>h.f&&h.f.cpu==='GenuineIntel'),out:[['rhel9_facts',by(h=>h.f&&h.f.maj==='9')],['intel',by(h=>h.f&&h.f.cpu==='GenuineIntel')]],note:'<b>intel</b>: group by CPU vendor, read from the facts.'}]}
+};
+
+/* render a use-case slide skeleton */
+const buildUC=s=>{
+  const u=UC[s.dataset.uc];s.dataset.steps=u.steps.length-1;
+  s.insertAdjacentHTML('beforeend',inputsHTML()+
+    `<div class="code zoom"><span class="cap2">source vars</span>${u.code.map((l,k)=>`<span class="ln" data-l="${k}">${esc(l)}</span>`).join('')}</div>`+
+    (u.limit?`<div class="limit"><label>Limit</label><div></div></div>`:'')+
+    `<div class="err" style="display:none"></div>`+
+    `<div class="out zoom"><h4>Constructed inventory</h4><div class="body"></div></div><p class="note"></p>`);
+};
+const renderUC=(s,n)=>{
+  const u=UC[s.dataset.uc],st=u.steps[n];
+  setInputs(s,{inv:st.inv??[0,1,2],hit:st.hit});
+  const code=s.querySelector('.code');code.classList.toggle('spot-on',!!(st.f&&st.f.length));
+  code.querySelectorAll('.ln').forEach(l=>{const k=+l.dataset.l;l.classList.toggle('fl',!!st.f&&st.f.includes(k));if(k===3&&u.code[3])l.textContent=st.code3||u.code[3];});
+  const lim=s.querySelector('.limit');if(lim){lim.querySelector('div').textContent=st.lim||'';lim.classList.toggle('fl',!!st.lf);}
+  const er=s.querySelector('.err');er.style.display=st.err?'':'none';er.textContent=st.err||'';
+  const bottom=code.offsetTop+code.offsetHeight;if(lim)lim.style.top=(bottom+16)+'px';er.style.top=(bottom+(lim?76:16))+'px';
+  const body=s.querySelector('.out .body');
+  if(st.vars) body.innerHTML=st.vars.map(([h,v],k)=>`<div class="vrow" style="animation-delay:${k*.06}s"><b>${h}</b><span>${esc(v)}</span></div>`).join('');
+  else if(st.out&&st.out.length) body.innerHTML=st.out.map(([g,hs],k)=>`<div class="grp" style="animation-delay:${k*.08}s"><b>${esc(g)} <span>(${hs.length})</span></b><div class="chips">${hs.map(chip).join('')||'<span style="color:var(--mute);font-size:13px">empty</span>'}</div></div>`).join('');
+  else body.innerHTML=`<div class="empty">${st.empty||(st.err?'Nothing built: the update failed.':'Nothing built yet.')}</div>`;
+  s.querySelector('.note').innerHTML=st.note;
+};
+
+/* ---------- one-off slides ---------- */
+const hooks={
+  why(s,n){
+    setInputs(s,{hit:n===2?ALL:null});
+    const jt=$('whyjt');jt.style.transition='left .6s';
+    $('whyout').style.opacity=n===2?1:0;
+    jt.classList.toggle('ring',n===1);
+    $('whyx').innerHTML=['Our servers live in three inventories: Cloud nonprod (dev, ditx), On-prem nonprod (uat, motx, pit, mot, stage) and Prod.','A job template accepts <b>one</b> inventory. To patch all of nonprod you\'d need two templates, or a copy of every host in a new inventory.','A <b>constructed inventory</b> takes several inventories as input and builds one new inventory from them. The job template points at that.'][n];
+  },
+  anat(s,n){
+    const f=s.querySelector('.formf');f.classList.toggle('spot-on',n>0);
+    f.querySelectorAll('.ff').forEach(e=>e.classList.toggle('fl',+e.dataset.f===n));
+    $('anx').innerHTML=['A constructed inventory form has these fields. Press → to focus on each one.',
+      '<b>Input inventories</b> are required. Hosts and groups are <b>copied</b> from them. Disabled hosts are left out.',
+      '<b>Limit</b> works like the job template limit, but it shapes the inventory itself. It can use groups that source vars creates.',
+      '<b>Source vars</b> configure the <code>ansible.builtin.constructed</code> plugin. Every use case after this lives here.',
+      'The inventory is rebuilt <b>every time a job launches</b>. A cache timeout lets it reuse a recent build, which is faster for busy templates.',
+      'Turn verbosity up when a group comes out empty and you need to see why.'][n];
+  },
+  life(s,n){
+    s.classList.toggle('spot-on',n>0);s.querySelectorAll('.flow').forEach(e=>e.classList.toggle('fl',+e.dataset.f===n));
+    $('lfx').innerHTML=['Nothing is built ahead of time unless you sync it. Press → to follow a launch.',
+      'You can also sync the constructed inventory by hand to preview the result before any job runs.',
+      'The build runs <code>ansible-inventory</code> over the inputs. You can read its output in the inventory update log.',
+      'With a cache timeout of, say, 300, launches within five minutes of the last build skip the rebuild.',
+      'The job sees copies. Changes made later to the input inventories appear at the next build.'][n];
+  },
+  real(s,n){
+    const c=s.querySelector('.code');c.classList.toggle('spot-on',n>0);
+    const F=[[],[2,3],[4,5,6,7],[8,9,10],[11]][n];
+    c.querySelectorAll('.ln').forEach((l,k)=>l.classList.toggle('fl',F.includes(k)));
+    const R=n<4?ALL:['cl-dev1','cl-ditx1','op-motx1'];
+    $('realout').innerHTML=`<div class="grp"><b>all <span>(${R.length})</span></b><div class="chips">${R.map(chip).join('')}</div></div>`;
+    $('rlx').innerHTML=['Every piece combined in one inventory. Press → to walk through it.',
+      '<b>compose</b>: connect using private IPs.','<b>groups</b>: nonprod, RHEL 9, and powered-off machines.','<b>keyed_groups</b>: one group per environment, handy for limits at launch.','<b>limit</b>: nonprod AND RHEL 9, NOT stopped. Left: <b>cl-dev1, cl-ditx1, op-motx1</b>, from cloud and on-prem together.'][n];
+  },
+  targets(s,n){}
+};
+
+/* ---------- build static bits ---------- */
+document.querySelectorAll('[data-uc-inputs]').forEach(el=>el.outerHTML=inputsHTML());
+$('whyall').innerHTML=ALL.map(chip).join('');
+$('htbl').innerHTML=H.map(h=>`<tr><td>${h.n}</td><td>${INV[h.inv]}</td><td>${h.g}</td><td>${h.v.env}</td><td>${h.v.tier}</td><td>${h.v.location}</td><td>${h.v.os}</td><td>${h.v.state||'—'}</td></tr>`).join('');
+{const tg=$('tgt');const box=$('tgthosts');box.innerHTML=inputsHTML();
+ const rows=[['All nonprod','is_nonprod  (or all:!prod)',NP],['Nonprod in the cloud','is_nonprod:&loc_cloud  (or dev:ditx)',['cl-dev1','cl-ditx1']],['Nonprod on-prem','is_nonprod:&is_onprem',ONP],['One environment','env_uat',['op-uat1']],['Test environments','env_uat:env_motx:env_pit',['op-uat1','op-motx1','op-pit1']],['Nonprod except stage','is_nonprod:!env_stage',NP.filter(n=>n!=='op-stg1')],['First patch wave','wave_1',['cl-dev1','cl-ditx1']],['Everything running, except prod','all:!prod:!stopped',NP.filter(n=>n!=='op-pit1')],['All prod','tier_prod',['cl-prd1','op-prd1']]];
+ tg.innerHTML='<tr><th>I want…</th><th>Limit</th></tr>'+rows.map((r,k)=>`<tr data-k="${k}" tabindex="0"><td>${r[0]}</td><td>${esc(r[1])}</td></tr>`).join('');
+ const show=k=>{const s=tg.closest('.slide');setInputs(s,{hit:k==null?null:rows[k][2]});tg.querySelectorAll('tr[data-k]').forEach(t=>t.classList.toggle('sel',+t.dataset.k===k));};
+ tg.querySelectorAll('tr[data-k]').forEach(t=>{t.addEventListener('mouseenter',()=>show(+t.dataset.k));t.addEventListener('focus',()=>show(+t.dataset.k));});
+ tg.addEventListener('mouseleave',()=>show(null));}
+slides.forEach(s=>{if(s.dataset.uc)buildUC(s);});
+
+/* ---------- engine ---------- */
+const replay=s=>{s.classList.remove('play');void s.offsetWidth;s.classList.add('play');};
+const maxStep=s=>+(s.dataset.steps||0);
+const setStep=(s,n)=>{s.dataset.step=n;for(let k=1;k<=8;k++)s.classList.toggle('s'+k,k<=n);if(s.dataset.uc)renderUC(s,n);const h=hooks[s.dataset.hook];if(h)h(s,n);};
+const ui=()=>{
+  $('count').textContent=`${i+1} / ${slides.length}`;
+  $('name').textContent=slides[i].dataset.name||'';
+  $('prog').style.width=`${(i+1)/slides.length*100}%`;
+  $('jumpin').max=slides.length;$('jumpin').placeholder=i+1;
+};
+const go=n=>{
+  if(n<0||n>=slides.length||n===i) return;
+  const from=slides[i], to=slides[n], dir=n>i?'fwd':'back';
+  root.dataset.tx=(dir==='fwd'?to.dataset.tx:from.dataset.tx)||'fade';
+  root.dataset.dir=dir;
+  const swap=()=>{from.classList.remove('active');to.classList.add('active');setStep(to,dir==='back'&&Math.abs(n-i)===1?maxStep(to):0);i=n;replay(to);ui();};
+  if(!canVT){swap();return;}
+  document.startViewTransition(swap);
+};
+const next=()=>{const s=slides[i],st=+(s.dataset.step||0);if(st<maxStep(s)){setStep(s,st+1);return;}go(i+1);};
+const prev=()=>{const s=slides[i],st=+(s.dataset.step||0);if(st>0){setStep(s,st-1);return;}go(i-1);};
+
+$('next').addEventListener('click',next);
+$('prev').addEventListener('click',prev);
+$('jump').addEventListener('submit',e=>{e.preventDefault();const v=parseInt($('jumpin').value,10);if(v>=1&&v<=slides.length)go(v-1);$('jumpin').value='';$('jumpin').blur();});
+stage.addEventListener('click',e=>{if(e.target.closest('.hc,.zoom,table'))return;next();});
+document.addEventListener('keydown',e=>{
+  if(e.target.closest('input,select,textarea'))return;
+  if(['ArrowRight','PageDown',' '].includes(e.key)){e.preventDefault();next();}
+  else if(['ArrowLeft','PageUp'].includes(e.key)){e.preventDefault();prev();}
+  else if(e.key==='Home') go(0); else if(e.key==='End') go(slides.length-1);
+  else if(e.key==='g'||e.key==='G'){e.preventDefault();$('jumpin').focus();}
+});
+
+slides.forEach(s=>setStep(s,0));
+slides[0].classList.add('active');ui();fit();
+}
+</script>
+</body>
+</html>

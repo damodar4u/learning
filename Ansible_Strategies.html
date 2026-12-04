@@ -1,0 +1,616 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ansible Strategies, Animated</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600&family=Sofia+Sans+Condensed:wght@800&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+/* VOICE: beginner-friendly teaching deck on the team's own nonprod hosts
+   IDEA: a task-by-host grid where each square lights up when that task runs on that host, driven by a small scheduler simulation
+   PICTURE: the grid fills differently for linear, free, host_pinned, serial, throttle, run_once, order and failures
+   COLOUR and TYPE: amber = running / focus, teal = done, red = failed; Sofia Sans Condensed + Instrument Sans
+   LAYOUT: fixed 16:9 stage scaled to fit, toolbar with arrows and a go-to-slide box */
+
+
+:root{color-scheme:light dark;--bg:light-dark(#fff,#120d0b);--ink:light-dark(#141414,#f3eee9);--mute:light-dark(#6b6b6b,#a59c94);--line:light-dark(#e3dfdb,#2f2622);--soft:light-dark(#f6f3f0,#1c1512);--v:#e5251b;--t:#1d6f86;--k:light-dark(#141414,#efe9e3);--kk:light-dark(#fff,#141414);--g:light-dark(#8b8580,#7d746d);--ok:#1f8a4c;--page:light-dark(#ebe8e5,#070504)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0;margin:0}
+html,body{height:100%}
+body{background:var(--page);color:var(--ink);font:17px/1.5 "Instrument Sans",system-ui,sans-serif;overflow:hidden}
+h1,h2,.big{font-family:"Sofia Sans Condensed",system-ui,sans-serif;font-weight:800;line-height:1.05;text-wrap:balance}
+h1{font-size:92px}h2{font-size:52px}
+code,.mono{font-family:"JetBrains Mono",ui-monospace,monospace}
+#view{position:fixed;inset:0 0 64px;display:grid;place-items:center}
+#stage{width:1280px;height:720px;position:relative;background:var(--bg);border-radius:12px;overflow:hidden;box-shadow:0 12px 50px rgb(0 0 0/.18);view-transition-name:stage;flex:none}
+.slide{position:absolute;inset:0;padding:64px 88px;display:none}
+.slide.active{display:block}
+.tag{display:inline-block;font-size:15px;font-weight:600;color:var(--v);margin-bottom:10px}
+.lead{font-size:21px;color:var(--mute);max-width:32em;margin-top:14px}
+.abs{position:absolute}
+.cap{position:absolute;left:88px;bottom:40px;color:var(--mute);font-size:18px;max-width:54em}
+.cap b{color:var(--ink)}
+
+#bar{position:fixed;left:0;right:0;bottom:0;height:64px;display:flex;align-items:center;gap:12px;padding:0 20px;background:var(--bg);border-top:1px solid var(--line)}
+#prog{position:absolute;left:0;top:-1px;height:3px;background:var(--v);transition:width .4s}
+button{font:600 15px "Instrument Sans",sans-serif;min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+button:focus-visible{outline:3px solid var(--v);outline-offset:2px}
+#count{font-variant-numeric:tabular-nums;color:var(--mute);min-width:60px;text-align:center}
+#name{flex:1;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#hint{font-size:14px;color:var(--mute)}
+@media(max-width:600px){#name,#hint{display:none}}
+
+/* slide transitions */
+::view-transition-old(root),::view-transition-new(root){animation:none}
+::view-transition-group(*){animation-duration:.9s;animation-timing-function:cubic-bezier(.2,.8,.2,1)}
+::view-transition-image-pair(stage){overflow:hidden;border-radius:12px}
+::view-transition-old(stage),::view-transition-new(stage){animation-duration:.7s;animation-timing-function:cubic-bezier(.2,.8,.2,1);animation-fill-mode:both}
+html[data-tx=fade]::view-transition-old(stage){animation-name:fadeOut}
+html[data-tx=fade]::view-transition-new(stage){animation-name:fadeIn}
+html[data-tx=push]::view-transition-old(stage){animation-name:outL}
+html[data-tx=push]::view-transition-new(stage){animation-name:inR}
+html[data-tx=push][data-dir=back]::view-transition-old(stage){animation-name:outR}
+html[data-tx=push][data-dir=back]::view-transition-new(stage){animation-name:inL}
+html[data-tx=zoom]::view-transition-old(stage){animation-name:zoomOut}
+html[data-tx=zoom]::view-transition-new(stage){animation-name:zoomIn}
+html[data-tx=wipe]::view-transition-old(stage){animation:none}
+html[data-tx=wipe]::view-transition-new(stage){animation:wipeIn .8s cubic-bezier(.7,0,.3,1) both}
+html[data-tx=morph]::view-transition-old(stage){animation:fadeOut .3s both}
+html[data-tx=morph]::view-transition-new(stage){animation:fadeIn .45s .3s both}
+@keyframes fadeOut{to{opacity:0}}@keyframes fadeIn{from{opacity:0}}
+@keyframes outL{to{transform:translateX(-100%)}}@keyframes inR{from{transform:translateX(100%)}}
+@keyframes outR{to{transform:translateX(100%)}}@keyframes inL{from{transform:translateX(-100%)}}
+@keyframes zoomOut{to{opacity:0;transform:scale(1.3)}}@keyframes zoomIn{from{opacity:0;transform:scale(.7)}}
+@keyframes wipeIn{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}
+
+/* entrance effects */
+.play [data-fx]{animation-duration:.8s;animation-fill-mode:both;animation-delay:var(--d,0s);animation-timing-function:cubic-bezier(.2,.8,.2,1)}
+.play [data-fx=up]{animation-name:upIn}
+.play [data-fx=pop]{animation-name:popIn}
+.play [data-fx=left]{animation-name:leftIn}
+.play [data-fx=drop]{animation-name:dropIn;animation-timing-function:cubic-bezier(.3,1.4,.5,1)}
+@keyframes upIn{from{transform:translateY(36px);opacity:0}}
+@keyframes leftIn{from{transform:translateX(-60px);opacity:0}}
+@keyframes popIn{0%{transform:scale(0);opacity:0}70%{transform:scale(1.08);opacity:1}100%{transform:scale(1)}}
+@keyframes dropIn{from{transform:translateY(-300px);opacity:0}}
+@keyframes shake1{0%,100%{transform:none}20%,60%{transform:translateX(-8px)}40%,80%{transform:translateX(8px)}}
+@keyframes show{to{opacity:1}}
+
+/* step reveals (s1..s8 are added to the slide as you press →) */
+.su{opacity:0;transform:translateY(24px);transition:opacity .5s,transform .6s cubic-bezier(.2,.8,.2,1)}
+.s1 .su1,.s2 .su2,.s3 .su3,.s4 .su4,.s5 .su5,.s6 .su6{opacity:1;transform:none}
+
+/* ---------- hover zoom (uses the separate `scale` property so it never fights animations) ---------- */
+.zoom{transition:scale .25s cubic-bezier(.2,.8,.2,1),box-shadow .25s;cursor:zoom-in}
+.zoom:hover{scale:1.04;box-shadow:0 14px 40px rgb(0 0 0/.16);z-index:6;position:relative}
+.abs.zoom:hover,.ibox.zoom:hover,.out.zoom:hover,.code.zoom:hover{position:absolute}
+/* ---------- spotlight ---------- */
+.spot-on .ln:not(.fl){opacity:.4}
+.ln{display:block;padding:0 10px 0 2.2em;text-indent:-1.6em;margin:0 -10px;border-radius:5px;white-space:pre-wrap;overflow-wrap:anywhere;transition:opacity .3s,background .3s,box-shadow .3s}
+.ln.fl{background:rgb(242 169 0/.22);box-shadow:inset 4px 0 0 #f2a900}
+.ring{outline:3px solid #f2a900;outline-offset:4px;border-radius:12px;transition:outline-color .3s}
+/* ---------- the three input inventories ---------- */
+.ibox{position:absolute;left:88px;width:330px;border-radius:14px;border:2px solid var(--line);background:var(--bg);padding:10px 12px;transition:opacity .35s,border-color .35s}
+.ibox h4{font:600 14px "Instrument Sans",sans-serif;display:flex;justify-content:space-between;margin-bottom:8px}
+.ibox h4 span{color:var(--mute);font-weight:400}
+.ibox.off{opacity:.28}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.hc{position:relative;font:500 13px "JetBrains Mono",monospace;padding:5px 9px;border-radius:7px;border:1.5px solid var(--line);background:var(--soft);transition:scale .2s,background .3s,border-color .3s,color .3s,opacity .3s;cursor:help}
+.hc:hover{scale:1.25;z-index:20}
+.hc:hover::after{content:attr(data-tip);position:absolute;left:50%;top:calc(100% + 8px);transform:translateX(-50%);white-space:pre;background:#16110f;color:#efe9e3;font:500 11px/1.5 "JetBrains Mono",monospace;padding:8px 10px;border-radius:8px;z-index:30;box-shadow:0 8px 24px rgb(0 0 0/.3)}
+.hc.hit{background:#f2a900;border-color:#c98a00;color:#141414}
+.hc.dim{opacity:.3}
+.i0 .hc{border-left:4px solid #2f6fd6}.i1 .hc{border-left:4px solid var(--t)}.i2 .hc{border-left:4px solid var(--g)}
+/* ---------- code + limit ---------- */
+.code{position:absolute;left:446px;top:186px;width:370px;background:#16110f;color:#efe9e3;border-radius:14px;padding:16px 20px;font:500 14px/1.85 "JetBrains Mono",monospace;overflow:hidden}
+.code .cap2{display:block;color:#8b8580;font-size:12px;margin-bottom:6px}
+.limit{position:absolute;left:446px;width:370px;display:flex;align-items:center;gap:10px;font:500 15px "JetBrains Mono",monospace}
+.limit label{font:600 14px "Instrument Sans",sans-serif;color:var(--mute)}
+.limit div{flex:1;padding:8px 12px;border:2px solid var(--k);border-radius:9px;background:var(--bg);min-height:40px;transition:background .3s}
+.limit.fl div{background:rgb(242 169 0/.22);border-color:#f2a900}
+.err{position:absolute;left:446px;width:370px;padding:10px 14px;border-radius:10px;background:var(--v);color:#fff;font:500 13px "JetBrains Mono",monospace;animation:shake1 .5s 2}
+/* ---------- output constructed inventory ---------- */
+.out{position:absolute;left:844px;top:180px;width:348px;min-height:420px;border:3px solid var(--k);border-radius:16px;padding:12px 14px;background:var(--bg)}
+.out>h4{font:800 22px "Sofia Sans Condensed",sans-serif;margin-bottom:8px}
+.grp{margin-bottom:9px;animation:popIn .45s both}
+.grp b{display:block;font:600 13px "JetBrains Mono",monospace;color:var(--v);margin-bottom:4px}
+.grp b span{color:var(--mute);font-weight:400}
+.grp .hc{font-size:12px;padding:3px 7px}
+.vrow{display:grid;grid-template-columns:96px minmax(0,1fr);gap:8px;font:500 12.5px "JetBrains Mono",monospace;padding:4px 0;border-bottom:1px dashed var(--line);animation:upIn .4s both}
+.vrow span{color:var(--t)}
+.empty{color:var(--mute);font-size:15px;padding:18px 4px}
+.note{position:absolute;left:88px;right:88px;bottom:24px;font-size:17px;color:var(--mute)}
+.note b{color:var(--ink)}
+.arrowflow{position:absolute;top:378px;font:800 34px "Sofia Sans Condensed",sans-serif;color:#f2a900}
+/* ---------- misc slides ---------- */
+.formf{position:absolute;left:88px;top:170px;width:560px;border:2px solid var(--line);border-radius:16px;padding:18px 22px}
+.ff{padding:6px 12px;border-radius:10px;margin-bottom:4px;transition:opacity .3s,background .3s}
+.ff b{display:block;font-size:17px}
+.ff span{font-size:14px;color:var(--mute)}
+.ff div{margin-top:3px;border:2px solid var(--line);border-radius:8px;padding:6px 10px;font:500 14px "JetBrains Mono",monospace;background:var(--bg)}
+.spot-on .ff:not(.fl){opacity:.35}
+.ff.fl{background:rgb(242 169 0/.16);box-shadow:inset 4px 0 0 #f2a900}
+.side{position:absolute;left:700px;top:200px;width:492px;font-size:19px;color:var(--mute)}
+.side b{color:var(--ink)}
+.side p{transition:opacity .3s}
+.tbl{position:absolute;left:88px;top:186px;width:1104px;border-collapse:collapse;font-size:16px}
+.tbl th{text-align:left;font-size:13px;color:var(--mute);padding:8px 12px;border-bottom:2px solid var(--k)}
+.tbl td{padding:9px 12px;border-bottom:1px solid var(--line);font-family:"JetBrains Mono",monospace;font-size:15px}
+.tbl tr{transition:background .2s,scale .2s}
+.tbl tbody tr:hover,.tbl tr.sel{background:rgb(242 169 0/.2)}
+.flow{position:absolute;top:250px;width:250px;height:150px;border-radius:16px;border:2px solid var(--line);padding:16px 18px;transition:opacity .35s,border-color .35s,background .35s}
+.flow b{display:block;font:800 24px "Sofia Sans Condensed",sans-serif}
+.flow span{font-size:14px;color:var(--mute)}
+.spot-on .flow:not(.fl){opacity:.35}
+.flow.fl{border-color:#f2a900;background:rgb(242 169 0/.1)}
+.vs2{position:absolute;top:190px;width:530px;border-radius:16px;border:2px solid var(--line);padding:20px 24px}
+.vs2 h3{font:800 30px "Sofia Sans Condensed",sans-serif}
+.vs2 li{margin:8px 0 0 18px;font-size:16px}
+.cheat{position:absolute;left:88px;width:1104px;top:170px;border-collapse:collapse;font-size:15.5px}
+.cheat td{padding:6px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+.cheat td:first-child{font-weight:600;width:34%}
+.cheat td:nth-child(2){font-family:"JetBrains Mono",monospace;font-size:14px;color:var(--v)}
+.cheat th{text-align:left;font-size:13px;color:var(--mute);padding:6px 12px;border-bottom:2px solid var(--k)}
+.cheat tr:hover td{background:rgb(242 169 0/.14)}
+/* ---------- toolbar page jump ---------- */
+#jump{display:flex;align-items:center;gap:6px;font-size:14px;color:var(--mute)}
+#jump input{width:64px;min-height:44px;font:600 16px "Instrument Sans",sans-serif;text-align:center;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+#jump input:focus-visible{outline:3px solid var(--v);outline-offset:2px}
+#hint{display:none}
+@media (prefers-reduced-motion:reduce){.zoom:hover,.hc:hover{scale:1}}
+/* ---------- strategy matrix ---------- */
+.mx{position:absolute;left:88px;top:196px;width:780px;height:300px}
+.mx .hl,.mx .tl,.mx .c{position:absolute;transition:left .7s cubic-bezier(.2,.8,.2,1)}
+.mx .hl{top:0;width:78px;text-align:center;font:500 12.5px "JetBrains Mono",monospace;color:var(--mute)}
+.mx .tl{left:0;width:180px;font-size:14.5px;font-weight:600;line-height:1.15}
+.mx .tl small{display:block;font-weight:400;color:var(--mute);font-size:12px}
+.mx .c{width:78px;height:40px;border-radius:7px;background:var(--soft);border:1px solid var(--line);cursor:help;transition:left .7s cubic-bezier(.2,.8,.2,1),background .2s,border-color .2s,scale .2s}
+.mx .c:hover{scale:1.15;z-index:20}
+.mx .c:hover::after{content:attr(data-tip);position:absolute;left:50%;top:calc(100% + 6px);transform:translateX(-50%);white-space:pre;background:#16110f;color:#efe9e3;font:500 11px/1.5 "JetBrains Mono",monospace;padding:6px 9px;border-radius:7px;z-index:30}
+.mx .c.r{background:#f2a900;border-color:#c98a00}
+.mx .c.d{background:var(--t);border-color:var(--t)}
+.mx .c.x{background:var(--v);border-color:var(--v)}
+.mx .c.k{background:repeating-linear-gradient(45deg,var(--line) 0 6px,transparent 6px 12px)}
+.mx .c.o{background:light-dark(#d5e9ee,#163640);border-color:var(--t)}
+.mx .c.w{box-shadow:inset 0 0 0 2px #f2a900}
+.mx .c b{position:absolute;inset:0;display:grid;place-items:center;font:600 11px "Instrument Sans",sans-serif;color:#fff}
+.mx .batch{position:absolute;top:-30px;height:4px;border-radius:2px;opacity:0;transition:opacity .3s,left .7s,width .7s}
+.panel{position:absolute;left:900px;top:186px;width:292px}
+.panel .code{position:static;width:auto;font-size:13.5px;padding:12px 16px}
+.clock{font:800 46px "Sofia Sans Condensed",sans-serif;color:var(--v);margin-top:14px;line-height:1}
+.clock small{display:block;font:400 14px "Instrument Sans",sans-serif;color:var(--mute);margin-top:4px}
+.px{font-size:16px;color:var(--mute);margin-top:12px}
+.px b{color:var(--ink)}
+.key3{position:absolute;left:88px;top:520px;display:flex;flex-wrap:wrap;gap:16px;font-size:13.5px;color:var(--mute)}
+.key3 i{display:inline-block;width:14px;height:14px;border-radius:4px;margin-right:6px;vertical-align:-2px}
+.cards{position:absolute;left:88px;top:190px;width:1104px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+.card{border:2px solid var(--line);border-radius:14px;padding:16px 18px;min-height:150px}
+.card b{display:block;font:800 26px "Sofia Sans Condensed",sans-serif}
+.card code{display:block;font-size:13px;color:var(--v);margin:4px 0}
+.card span{font-size:14.5px;color:var(--mute)}
+.card.main{border-color:#f2a900;background:rgb(242 169 0/.08)}
+.term{position:absolute;left:88px;top:190px;width:640px;background:#16110f;color:#efe9e3;border-radius:14px;padding:18px 22px;font:500 14.5px/1.8 "JetBrains Mono",monospace;white-space:pre-wrap}
+.term .p{color:#f2a900}.term .e{color:#ff8a80}.term .g{color:#8fd19e}
+.term .ln{opacity:0;transition:opacity .3s}
+.term.s0 .ln{opacity:1}
+.ur{padding:8px 12px;border-radius:10px;margin-bottom:6px;border:2px solid var(--line);transition:opacity .3s,background .3s,border-color .3s}
+.ur b{display:block;font:600 15px "JetBrains Mono",monospace}
+.ur span{font-size:13.5px;color:var(--mute)}
+.unit-on .ur:not(.fl){opacity:.35}
+.ur.fl{border-color:#f2a900;background:rgb(242 169 0/.14)}
+.failbox{position:absolute;left:88px;top:500px;width:1104px;display:grid;grid-template-columns:1fr 1fr;gap:16px;opacity:0;transform:translateY(20px);transition:opacity .4s,transform .5s;pointer-events:none}
+.failbox.show{opacity:1;transform:none;pointer-events:auto}
+.failbox>div{border-radius:12px;padding:12px 16px;font-size:15px}
+.failbox>div:first-child{background:light-dark(#fdecea,#2a1210);border-left:5px solid var(--v)}
+.failbox>div:last-child{background:light-dark(#e9f6ee,#11291b);border-left:5px solid #2e9d5b}
+.failbox>div>b{display:block;font-size:16px;margin-bottom:2px}
+.failbox p{color:var(--ink);line-height:1.45}
+.slide:has(.failbox.show) .key3{display:none}
+</style>
+</head>
+<body>
+<div id="view"><div id="stage">
+
+<!-- 1 TITLE -->
+<section class="slide play" data-tx="fade" data-hook="title" data-name="Title">
+  <div class="abs" style="left:88px;top:120px;width:620px">
+    <span class="tag" data-fx="up">Ansible · execution strategies</span>
+    <h1 data-fx="up" style="--d:.1s;font-size:76px">Who goes first, and who waits?</h1>
+    <p class="lead" data-fx="up" style="--d:.25s">linear, free, host_pinned and debug, plus forks, serial, throttle, run_once and order: every knob that decides how tasks move across hosts.</p>
+    <p class="lead" data-fx="up" style="--d:.4s;font-size:16px">Hover over any square to see which host and task it is and when it ran. Press G to jump to a slide.</p>
+  </div>
+  <div class="mx" id="mx1" style="left:740px;top:430px;width:460px;scale:.6;transform-origin:left top"></div>
+</section>
+
+<!-- 2 THE KNOBS -->
+<section class="slide" data-tx="push" data-name="The knobs">
+  <span class="tag">The map</span><h2>What decides the order of work</h2>
+  <div class="cards">
+    <div class="card main zoom" data-fx="up" style="--d:.1s"><b>strategy</b><code>strategy: free</code><span>How hosts move through tasks: in lockstep, independently, or pinned.</span></div>
+    <div class="card zoom" data-fx="up" style="--d:.2s"><b>forks</b><code>AAP job template · -f 20</code><span>How many hosts are worked on at the same moment.</span></div>
+    <div class="card zoom" data-fx="up" style="--d:.3s"><b>serial</b><code>serial: [1, "30%"]</code><span>Splits the play into batches. Each batch finishes the whole play first.</span></div>
+    <div class="card zoom" data-fx="up" style="--d:.4s"><b>throttle</b><code>throttle: 1</code><span>Lowers concurrency for one task or block.</span></div>
+    <div class="card zoom" data-fx="up" style="--d:.5s"><b>run_once</b><code>run_once: true</code><span>Runs a task on one host per batch and shares the result.</span></div>
+    <div class="card zoom" data-fx="up" style="--d:.6s"><b>order</b><code>order: sorted</code><span>Which host is first in the queue.</span></div>
+    <div class="card zoom" data-fx="up" style="--d:.7s"><b>failure rules</b><code>max_fail_percentage</code><span>any_errors_fatal and max_fail_percentage decide when to stop.</span></div>
+    <div class="card zoom" data-fx="up" style="--d:.8s"><b>delegate_to</b><code>delegate_to: lb01</code><span>Runs a task somewhere else on a host's behalf.</span></div>
+  </div>
+  <p class="cap">Sample hosts are your seven nonprod environments: cloud dev and ditx, on-prem uat, motx, pit, mot and stage. Cloud hosts are fast; op-stg1 is slow.</p>
+</section>
+
+<!-- 3 LINEAR -->
+<section class="slide" data-tx="push" data-steps="4" data-hook="linear" data-name="linear, the default (press → four times)">
+  <span class="tag">Strategy 1 · linear (default)</span><h2>linear: everyone finishes a task first</h2>
+  <div class="mx" data-mx></div>
+  <div class="panel"><div class="code"><span class="cap2">play</span><span class="ln">- hosts: nonprod</span><span class="ln">  strategy: linear</span><span class="ln" data-forks>  # forks: 7</span></div><div class="clock"></div><div class="px"></div></div>
+  <div class="key3"><span><i style="background:#f2a900"></i>running</span><span><i style="background:var(--t)"></i>done</span><span><i style="box-shadow:inset 0 0 0 2px #f2a900;background:var(--soft)"></i>idle, waiting for slower hosts</span></div>
+  <div class="failbox"><div><b>What happens</b><p class="fw"></p></div><div><b>How to handle it</b><p class="ff2"></p></div></div>
+</section>
+
+<!-- 4 FREE -->
+<section class="slide" data-tx="push" data-steps="3" data-hook="free" data-name="free (press → three times)">
+  <span class="tag">Strategy 2 · free</span><h2>free: every host at its own pace</h2>
+  <div class="mx" data-mx></div>
+  <div class="panel"><div class="code"><span class="cap2">play</span><span class="ln">- hosts: nonprod</span><span class="ln fl">  strategy: free</span><span class="ln">  # forks: 7</span></div><div class="clock"></div><div class="px"></div></div>
+  <div class="key3"><span><i style="background:#f2a900"></i>running</span><span><i style="background:var(--t)"></i>done</span></div>
+  <div class="failbox"><div><b>What happens</b><p class="fw"></p></div><div><b>How to handle it</b><p class="ff2"></p></div></div>
+</section>
+
+<!-- 5 HOST_PINNED -->
+<section class="slide" data-tx="push" data-steps="3" data-hook="pinned" data-name="host_pinned (press → three times)">
+  <span class="tag">Strategy 3 · host_pinned</span><h2>host_pinned: a fork stays with its host</h2>
+  <div class="mx" data-mx></div>
+  <div class="panel"><div class="code"><span class="cap2">play</span><span class="ln">- hosts: nonprod</span><span class="ln" data-strat>  strategy: free</span><span class="ln">  # forks: 3</span></div><div class="clock"></div><div class="px"></div></div>
+  <div class="key3"><span><i style="background:#f2a900"></i>running</span><span><i style="background:var(--t)"></i>done</span></div>
+  <div class="failbox"><div><b>What happens</b><p class="fw"></p></div><div><b>How to handle it</b><p class="ff2"></p></div></div>
+</section>
+
+<!-- 6 DEBUG -->
+<section class="slide" data-tx="fade" data-steps="3" data-hook="dbg" data-name="debug strategy (press → three times)">
+  <span class="tag">Strategy 4 · debug</span><h2>debug: stop at a failure and poke around</h2>
+  <div class="term" id="term"><span class="ln">$ ansible-playbook patch.yml   # strategy: debug</span><span class="ln">TASK [Write app config] ****</span><span class="ln e">fatal: [op-uat1]: FAILED! =&gt; "Destination /opt/app/conf not writable"</span><span class="ln p">[op-uat1] TASK: Write app config (debug)&gt; p task.args</span><span class="ln">{'dest': '/opt/app/conf/app.yml', 'src': 'app.yml.j2'}</span><span class="ln p">[op-uat1] TASK: Write app config (debug)&gt; task.args['dest'] = '/tmp/app.yml'</span><span class="ln p">[op-uat1] TASK: Write app config (debug)&gt; redo</span><span class="ln g">changed: [op-uat1]</span></div>
+  <div class="side" id="dbx" style="left:770px;top:190px;width:422px"></div>
+</section>
+
+<!-- UNIT OF WORK -->
+<section class="slide" data-tx="push" data-steps="4" data-hook="unit" data-name="Task by task, or whole play per host? (press → four times)">
+  <span class="tag">Side by side · forks: 3</span><h2>Task by task, or whole play per host?</h2>
+  <div class="mx" data-mx></div>
+  <div class="panel" style="width:300px">
+    <div class="ur" data-u="1"><b>linear</b><span>Task by task. All hosts finish task 1 before any starts task 2.</span></div>
+    <div class="ur" data-u="2"><b>free</b><span>Whole play per host, as fast as possible. Hosts interleave and may wait for a free fork between tasks.</span></div>
+    <div class="ur" data-u="3"><b>host_pinned</b><span>Whole play per host. A host keeps its fork until it is done; then the next host starts.</span></div>
+    <div class="ur" data-u="4"><b>linear + serial: 1</b><span>Whole play per host, strictly one host at a time.</span></div>
+    <div class="clock" style="font-size:34px"></div>
+  </div>
+</section>
+
+<!-- 7 SERIAL -->
+<section class="slide" data-tx="push" data-steps="4" data-hook="serial" data-name="serial batches (press → four times)">
+  <span class="tag">Batches · serial</span><h2>serial: finish the whole play per batch</h2>
+  <div class="mx" data-mx></div>
+  <div class="panel"><div class="code"><span class="cap2">play</span><span class="ln">- hosts: nonprod</span><span class="ln fl" data-ser>  serial: 2</span></div><div class="clock"></div><div class="px"></div></div>
+  <div class="key3"><span><i style="background:#f2a900"></i>running</span><span><i style="background:var(--t)"></i>done</span><span>Coloured bars above the hosts = batches</span></div>
+  <div class="failbox"><div><b>What happens</b><p class="fw"></p></div><div><b>How to handle it</b><p class="ff2"></p></div></div>
+</section>
+
+<!-- 8 THROTTLE -->
+<section class="slide" data-tx="push" data-steps="3" data-hook="throttle" data-name="throttle (press → three times)">
+  <span class="tag">Per task · throttle</span><h2>throttle: slow down just one task</h2>
+  <div class="mx" data-mx></div>
+  <div class="panel"><div class="code"><span class="cap2">tasks</span><span class="ln">- name: Restart app</span><span class="ln">  service: name=app state=restarted</span><span class="ln fl" data-thr>  # no throttle</span></div><div class="clock"></div><div class="px"></div></div>
+  <div class="key3"><span><i style="background:#f2a900"></i>running</span><span><i style="background:var(--t)"></i>done</span></div>
+  <div class="failbox"><div><b>What happens</b><p class="fw"></p></div><div><b>How to handle it</b><p class="ff2"></p></div></div>
+</section>
+
+<!-- 9 RUN_ONCE -->
+<section class="slide" data-tx="push" data-steps="3" data-hook="once" data-name="run_once (press → three times)">
+  <span class="tag">Per task · run_once</span><h2>run_once: one host does it for the batch</h2>
+  <div class="mx" data-mx></div>
+  <div class="panel"><div class="code"><span class="cap2">play</span><span class="ln" data-ser2>- hosts: nonprod</span><span class="ln">  tasks:</span><span class="ln fl">  - name: Post to Teams</span><span class="ln fl">    run_once: true</span></div><div class="clock"></div><div class="px"></div></div>
+  <div class="key3"><span><i style="background:var(--t)"></i>ran</span><span><i style="background:light-dark(#d5e9ee,#163640);border:1px solid var(--t)"></i>skipped, shares the first host's result</span></div>
+  <div class="failbox"><div><b>What happens</b><p class="fw"></p></div><div><b>How to handle it</b><p class="ff2"></p></div></div>
+</section>
+
+<!-- 10 ORDER -->
+<section class="slide" data-tx="push" data-steps="4" data-hook="order" data-name="order (press → four times)">
+  <span class="tag">Queue · order</span><h2>order: who is first in line</h2>
+  <div class="mx" data-mx></div>
+  <div class="panel"><div class="code"><span class="cap2">play</span><span class="ln">- hosts: nonprod</span><span class="ln fl" data-ord>  order: inventory</span><span class="ln">  # forks: 3</span></div><div class="clock" style="font-size:28px"></div><div class="px"></div></div>
+</section>
+
+<!-- 11 FAILURES -->
+<section class="slide" data-tx="push" data-steps="4" data-hook="fail" data-name="Failures under each strategy (press → four times)">
+  <span class="tag">Failure scenarios</span><h2>op-motx1 fails task 2. Who keeps going?</h2>
+  <div class="mx" data-mx></div>
+  <div class="panel"><div class="code"><span class="cap2">play</span><span class="ln">- hosts: nonprod</span><span class="ln fl" data-fl>  strategy: linear</span></div><div class="clock" style="font-size:26px"></div><div class="px"></div></div>
+  <div class="key3"><span><i style="background:var(--t)"></i>done</span><span><i style="background:var(--v)"></i>failed</span><span><i style="background:repeating-linear-gradient(45deg,var(--line) 0 4px,transparent 4px 8px);border:1px solid var(--line)"></i>never ran</span></div>
+</section>
+
+<!-- 12 HOW TO SET -->
+<section class="slide" data-tx="wipe" data-name="Where each setting lives">
+  <span class="tag">Where to set it</span><h2>Where each knob lives, CLI vs AAP</h2>
+  <table class="tbl" data-fx="up" style="--d:.1s">
+    <thead><tr><th>Knob</th><th>In the playbook</th><th>ansible.cfg / CLI</th><th>In AAP</th></tr></thead>
+    <tbody>
+      <tr><td>strategy</td><td>strategy: free (per play)</td><td>[defaults] strategy = free</td><td>Write it in the playbook</td></tr>
+      <tr><td>forks</td><td>—</td><td>[defaults] forks = 20 · -f 20</td><td>Job template → Forks</td></tr>
+      <tr><td>serial</td><td>serial: [1, "30%"]</td><td>—</td><td>Playbook (or a survey variable)</td></tr>
+      <tr><td>throttle</td><td>throttle: 1 (task / block)</td><td>—</td><td>Playbook</td></tr>
+      <tr><td>run_once</td><td>run_once: true</td><td>—</td><td>Playbook</td></tr>
+      <tr><td>order</td><td>order: sorted</td><td>—</td><td>Playbook</td></tr>
+      <tr><td>debug</td><td>strategy: debug</td><td>needs an interactive terminal</td><td>Not useful in AAP jobs, no terminal</td></tr>
+    </tbody>
+  </table>
+  <p class="cap">Hover over a row to highlight it. Tip: <code>serial: "{{ batch | default('100%') }}"</code> lets an AAP survey choose the batch size at launch.</p>
+</section>
+
+<!-- DEFAULTS -->
+<section class="slide" data-tx="push" data-name="Defaults: what you get if you set nothing">
+  <span class="tag">Defaults · hover a row</span><h2>What you get if you set nothing</h2>
+  <table class="tbl" data-fx="up" style="--d:.1s">
+    <thead><tr><th>Knob</th><th>Default</th><th>What that means</th></tr></thead>
+    <tbody>
+      <tr><td>strategy</td><td>linear</td><td>Every host finishes a task before any host starts the next</td></tr>
+      <tr><td>forks</td><td>5 (AAP field 0 = 5)</td><td>At most 5 hosts are worked on at once</td></tr>
+      <tr><td>serial</td><td>not set = all hosts</td><td>One batch: the whole play runs across all hosts together</td></tr>
+      <tr><td>throttle</td><td>0 = no extra limit</td><td>Tasks use the full forks / serial concurrency</td></tr>
+      <tr><td>run_once</td><td>false</td><td>Every task runs on every host</td></tr>
+      <tr><td>order</td><td>inventory</td><td>Hosts are queued in the order the inventory returns</td></tr>
+      <tr><td>any_errors_fatal</td><td>false</td><td>A failed host is dropped; the others carry on</td></tr>
+      <tr><td>max_fail_percentage</td><td>not set</td><td>The play only stops when every host in the batch has failed</td></tr>
+      <tr><td>ignore_errors</td><td>false</td><td>A failed task fails that host</td></tr>
+    </tbody>
+  </table>
+  <p class="cap">So a plain playbook in AAP runs <b>linear, 5 hosts at a time, all hosts in one batch, failed hosts dropped</b>.</p>
+</section>
+
+<!-- 13 CHOOSE -->
+<section class="slide" data-tx="push" data-name="Which strategy when">
+  <span class="tag">Decision guide · hover a row</span><h2>Which one should I use?</h2>
+  <table class="tbl" data-fx="up" style="--d:.1s">
+    <thead><tr><th>Situation</th><th>Use</th><th>Why</th></tr></thead>
+    <tbody>
+      <tr><td>Hosts must stay in step (cluster joins, config then restart)</td><td>linear</td><td>Nobody starts task 3 until all finish task 2</td></tr>
+      <tr><td>Independent hosts, want the fastest finish</td><td>free</td><td>Fast hosts don't wait for op-stg1</td></tr>
+      <tr><td>Many hosts, each should finish start to end once begun</td><td>host_pinned</td><td>No half-finished hosts waiting for a fork</td></tr>
+      <tr><td>Rolling update behind a load balancer</td><td>linear + serial</td><td>A batch is drained, patched and back before the next</td></tr>
+      <tr><td>One task hits a shared service (DB, API limit)</td><td>throttle</td><td>Everything else stays fast</td></tr>
+      <tr><td>Notify, take a lock, run a migration once</td><td>run_once (+ delegate_to)</td><td>One host does it for the batch</td></tr>
+      <tr><td>Fixing a failing playbook on your laptop</td><td>debug</td><td>Inspect and redo the failed task</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- 14 REAL EXAMPLE -->
+<section class="slide" data-tx="zoom" data-steps="5" data-hook="real" data-name="Real example: rolling patch (press → five times)">
+  <span class="tag">Putting it together</span><h2>Rolling patch of on-prem nonprod</h2>
+  <div class="code zoom" id="realc" style="left:88px;top:180px;width:640px;font-size:14px"><span class="cap2">patch-onprem.yml</span><span class="ln">- hosts: is_nonprod:&amp;is_onprem</span><span class="ln">  strategy: linear</span><span class="ln">  serial: [1, "50%", "100%"]      # canary, half, rest</span><span class="ln">  max_fail_percentage: 0          # any failure stops later batches</span><span class="ln">  order: sorted</span><span class="ln">  tasks:</span><span class="ln">    - name: Take host out of the pool</span><span class="ln">      delegate_to: lb01</span><span class="ln">    - name: Apply patches</span><span class="ln">      dnf: name="*" state=latest</span><span class="ln">    - name: Reboot</span><span class="ln">      reboot:</span><span class="ln">      throttle: 1                 # one reboot at a time</span><span class="ln">    - name: Post batch summary to Teams</span><span class="ln">      run_once: true</span></div>
+  <div class="side" id="rlx" style="left:770px;top:190px;width:422px;font-size:17px"></div>
+</section>
+
+<!-- 15 CHEAT -->
+<section class="slide" data-tx="push" data-name="Cheat sheet">
+  <span class="tag">Cheat sheet · hover a row</span>
+  <table class="cheat" data-fx="up" style="--d:.1s">
+    <tr><th>Keyword</th><th>Example</th><th>Remember</th></tr>
+    <tr><td>linear (default)</td><td>strategy: linear</td><td>Each task finishes on every host before the next task starts</td></tr>
+    <tr><td>free</td><td>strategy: free</td><td>Each host runs to the end as fast as it can; output interleaves</td></tr>
+    <tr><td>host_pinned</td><td>strategy: host_pinned</td><td>Like free, but a host keeps its fork until its play is done</td></tr>
+    <tr><td>debug</td><td>strategy: debug</td><td>Interactive debugger on failure; local terminal only</td></tr>
+    <tr><td>forks</td><td>-f 20 · AAP job template</td><td>Max hosts at once; Ansible's default is 5</td></tr>
+    <tr><td>serial</td><td>serial: [1, "30%", "100%"]</td><td>Batches; failures and max_fail_percentage count per batch</td></tr>
+    <tr><td>throttle</td><td>throttle: 1</td><td>Only lowers concurrency, never raises it above forks or serial</td></tr>
+    <tr><td>run_once</td><td>run_once: true</td><td>First host in each batch; result shared with the batch</td></tr>
+    <tr><td>order</td><td>order: sorted / shuffle</td><td>inventory, reverse_inventory, sorted, reverse_sorted, shuffle</td></tr>
+    <tr><td>any_errors_fatal</td><td>any_errors_fatal: true</td><td>One failure stops the play for everyone</td></tr>
+    <tr><td>max_fail_percentage</td><td>max_fail_percentage: 20</td><td>Stop when more than this % of a batch fails</td></tr>
+  </table>
+</section>
+
+</div></div>
+<div id="bar">
+  <div id="prog"></div>
+  <button id="prev" type="button" aria-label="Previous slide">←</button>
+  <span id="count"></span>
+  <button id="next" type="button" aria-label="Next slide">→</button>
+  <form id="jump"><label for="jumpin">Go to</label><input id="jumpin" type="number" min="1" inputmode="numeric" aria-label="Slide number"><button type="submit">Go</button></form>
+  <span id="name"></span>
+  <span id="hint"></span>
+</div>
+<script>
+{
+const root=document.documentElement, stage=document.getElementById('stage'), view=document.getElementById('view');
+const slides=[...document.querySelectorAll('.slide')];
+const canVT=!!document.startViewTransition;
+const $=id=>document.getElementById(id);
+let i=0, timers=[];
+const later=(ms,f)=>timers.push(setTimeout(f,ms));
+const clearT=()=>{timers.forEach(clearTimeout);timers=[];};
+const fit=()=>{const s=Math.min(view.clientWidth/1300,view.clientHeight/740);stage.style.transform=`scale(${s})`;};
+const ro=new ResizeObserver(fit);ro.observe(view);
+
+/* ---------- sample hosts: the seven nonprod environments ---------- */
+const HOSTS=['cl-dev1','cl-ditx1','op-uat1','op-motx1','op-pit1','op-mot1','op-stg1'];
+const SPEED=[.8,.9,1.2,1.1,1.5,1.3,2.2];
+const TASKS=[['1 · Update cache','package metadata'],['2 · Write config','template'],['3 · Install patches','dnf update'],['4 · Restart app','service']];
+const BASE=[1,1,2,1];
+const S=420; // ms per time unit
+const CW=84, X0=190;
+
+/* build a matrix into a container */
+const buildMx=(el,tasks=TASKS)=>{
+  let h='';HOSTS.forEach((n,k)=>h+=`<div class="hl" data-h="${k}" style="left:${X0+k*CW}px">${n}</div>`);
+  tasks.forEach((t,r)=>{h+=`<div class="tl" style="top:${28+r*52}px">${t[0]}<small>${t[1]}</small></div>`;HOSTS.forEach((n,k)=>h+=`<div class="c" data-h="${k}" data-t="${r}" style="left:${X0+k*CW}px;top:${22+r*52}px"></div>`);});
+  h+='<div class="batches"></div>';
+  el.innerHTML=h;el._tasks=tasks;
+};
+const place=(el,order)=>{order.forEach((hk,pos)=>el.querySelectorAll(`[data-h="${hk}"]`).forEach(c=>c.style.left=(X0+pos*CW)+'px'));};
+
+/* ---------- tiny scheduler: simulates linear / free / host_pinned ---------- */
+function simulate(o){
+  const T=o.tasks||4, forks=o.forks||7, order=o.order||HOSTS.map((_,k)=>k);
+  const batches=o.batches||[order];
+  const dur=(h,t)=>BASE[t]*SPEED[h]*(o.durMul?.[t]??1);
+  const cells=[];let now=0,stopped=false,failures=0;
+  for(const batch of batches){
+    if(stopped){batch.forEach(h=>{for(let t=0;t<T;t++)cells.push({h,t,st:'k'});});continue;}
+    const alive=new Set(batch),ready={};batch.forEach(h=>ready[h]=now);let batchFail=0,haltBatch=false;
+    const isFail=(h,t)=>o.fail&&o.fail.h===h&&o.fail.t===t;
+    if(o.strategy==='linear'){
+      for(let t=0;t<T;t++){
+        let hosts=batch.filter(h=>alive.has(h));
+        if(haltBatch){batch.forEach(h=>cells.push({h,t,st:'k'}));continue;}
+        batch.filter(h=>!alive.has(h)).forEach(h=>cells.push({h,t,st:'k'}));
+        if(o.once?.includes(t)){const h0=hosts[0];const st=now,en=now+dur(h0,t);const f=isFail(h0,t);cells.push({h:h0,t,s:st,e:en,ready:ready[h0],st:f?'x':'d'});hosts.slice(1).forEach(h=>cells.push({h,t,s:en-.01,e:en,ready:ready[h],st:f?'x':'o'}));hosts.forEach(h=>ready[h]=en);now=en;if(f){hosts.forEach(h=>alive.delete(h));}continue;}
+        const lim=Math.min(forks,o.throttle?.[t]||99);const w=Array(lim).fill(now);let end=now;
+        for(const h of hosts){let k=w.indexOf(Math.min(...w));const s=w[k],e=s+dur(h,t);w[k]=e;end=Math.max(end,e);
+          const f=isFail(h,t);cells.push({h,t,s,e,ready:ready[h],st:f?'x':'d'});ready[h]=e;if(f){alive.delete(h);batchFail++;failures++;}}
+        now=end;batch.forEach(h=>{if(alive.has(h))ready[h]=now;});
+        if(batchFail&&(o.fatal||(o.maxFail!==undefined&&batchFail/batch.length*100>o.maxFail))){haltBatch=true;stopped=true;}
+      }
+    }else if(o.strategy==='free'){
+      const w=Array(Math.min(forks,batch.length)).fill(now),next={};batch.forEach(h=>next[h]=0);let end=now;
+      while(true){const c=batch.filter(h=>alive.has(h)&&next[h]<T);if(!c.length)break;
+        c.sort((a,b)=>ready[a]-ready[b]||order.indexOf(a)-order.indexOf(b));const h=c[0],t=next[h];
+        let k=w.indexOf(Math.min(...w));const s=Math.max(ready[h],w[k]),e=s+dur(h,t);w[k]=e;end=Math.max(end,e);
+        const f=isFail(h,t);cells.push({h,t,s,e,ready:ready[h],st:f?'x':'d'});ready[h]=e;next[h]++;
+        if(f){alive.delete(h);failures++;for(let tt=t+1;tt<T;tt++)cells.push({h,t:tt,st:'k'});}}
+      now=end;
+    }else{ // host_pinned
+      const w=Array(Math.min(forks,batch.length)).fill(now);let end=now;
+      for(const h of batch){let k=w.indexOf(Math.min(...w));let s=w[k];let dead=false;for(let t=0;t<T;t++){if(dead){cells.push({h,t,st:'k'});continue;}const e=s+dur(h,t);const f=isFail(h,t);cells.push({h,t,s,e,ready:s,st:f?'x':'d'});s=e;if(f)dead=true;}w[k]=s;end=Math.max(end,s);}
+      now=end;
+    }
+  }
+  return {cells,total:now};
+}
+/* play a simulation on a matrix */
+const play=(el,sim,onDone)=>{
+  const C=(h,t)=>el.querySelector(`.c[data-h="${h}"][data-t="${t}"]`);
+  el.querySelectorAll('.c').forEach(c=>{c.className='c';c.dataset.tip=`${HOSTS[c.dataset.h]} · ${el._tasks[c.dataset.t][0]}\nnot run yet`;});
+  sim.cells.forEach(x=>{const c=C(x.h,x.t);if(!c)return;
+    if(x.st==='k'){later(sim.total*S+200,()=>{c.classList.add('k');c.dataset.tip=`${HOSTS[x.h]} · ${el._tasks[x.t][0]}\nnever ran`;});return;}
+    if(x.ready!==undefined&&x.s-x.ready>.05)later(x.ready*S,()=>c.classList.add('w'));
+    later(x.s*S,()=>{c.classList.remove('w');c.classList.add('r');});
+    later(x.e*S,()=>{c.classList.remove('r');c.classList.add(x.st);c.dataset.tip=`${HOSTS[x.h]} · ${el._tasks[x.t][0]}\n${x.st==='o'?'skipped (run_once)':x.st==='x'?'FAILED':'ran'} ${x.s.toFixed(1)} → ${x.e.toFixed(1)}`;});});
+  later(sim.total*S+150,()=>onDone&&onDone(sim.total));
+};
+const reset=el=>el.querySelectorAll('.c').forEach(c=>{c.className='c';c.dataset.tip=`${HOSTS[c.dataset.h]} · ${el._tasks[c.dataset.t][0]}\nnot run yet`;});
+const clock=(s,t,label='finished in')=>{s.querySelector('.clock').innerHTML=t==null?'':`${t.toFixed(1)}<small>${label} (relative time units, sample speeds)</small>`;};
+const px=(s,h)=>s.querySelector('.px').innerHTML=h;
+const showBatches=(el,batches,order)=>{const cols=['#e5251b','#2f6fd6','#2e9d5b','#9b6cd6'];const box=el.querySelector('.batches');
+  box.innerHTML=(batches||[]).map((b,k)=>{const pos=b.map(h=>(order||HOSTS.map((_,q)=>q)).indexOf(h));const a=Math.min(...pos),z=Math.max(...pos);return `<div class="batch" style="opacity:1;left:${X0+a*CW+4}px;width:${(z-a+1)*CW-12}px;top:-12px;background:${cols[k%4]}"></div>`;}).join('');};
+
+
+/* ---------- failure step added to the end of each strategy slide ---------- */
+const FAILX={
+  linear:{sim:{strategy:'linear',forks:3,fail:{h:3,t:1}},code:'  # op-motx1 fails task 2',
+    what:'op-motx1 fails <b>task 2</b>. It is dropped from tasks 3 and 4. The other six still finish every task, 3 at a time. The job ends <b>Failed</b>, and op-motx1 is left half-done.',
+    fix:'Make tasks idempotent, fix the cause, then <b>Relaunch → on failed hosts</b>. Use <code>block</code>/<code>rescue</code> to undo the half-done change on that host. If hosts must stay identical, add <code>any_errors_fatal: true</code>.'},
+  free:{sim:{strategy:'free',forks:3,fail:{h:3,t:1}},code:'  # forks: 3 · op-motx1 fails task 2',
+    what:'op-motx1 stops after task 2. Every other host keeps running to the end at its own pace, and its fork is reused by hosts still waiting. Nothing waits for, or reacts to, the failure.',
+    fix:'Use free only where hosts are independent. If one failure should stop the rollout, switch to <b>linear + serial</b> with <code>max_fail_percentage</code>. Add <code>rescue</code> for host-level cleanup.'},
+  pinned:{sim:{strategy:'pinned',forks:3,fail:{h:3,t:1}},code:'  # op-motx1 fails task 2',
+    what:'op-motx1 fails on task 2 and gives up its fork right away. The next waiting host starts. Other in-progress hosts finish normally, so at most one host is left half-done.',
+    fix:'Same clean-up as linear: <code>rescue</code> on the host, then relaunch on failed hosts. To stop new hosts from starting after a failure, use <code>serial</code> with <code>max_fail_percentage</code>.'},
+  serial:{sim:{strategy:'linear',forks:3,batches:[[0,1],[2,3],[4,5],[6]],fail:{h:3,t:1}},batches:[[0,1],[2,3],[4,5],[6]],code:'  # op-motx1 fails task 2',
+    what:'Batch 2 has one failure out of 2 hosts. op-motx1 is dropped, op-uat1 finishes, and <b>batches 3 and 4 still run</b>. Without a threshold, serial doesn\'t stop the rollout on a single failure.',
+    fix:'Add <code>max_fail_percentage: 0</code> to stop after the batch that failed. Use a canary list <code>[1, "50%", "100%"]</code> so the first failure hits only one host.'},
+  throttle:{sim:{strategy:'linear',forks:3,throttle:{3:1},fail:{h:3,t:3}},code:'  # restart fails on op-motx1',
+    what:'The restart fails on op-motx1. It is dropped and left <b>stopped</b>. The remaining restarts still go one at a time, so you could end with several broken instances.',
+    fix:'Put the restart in a <code>block</code> with a <code>rescue</code> that brings the old version back. For a rolling restart, use <code>serial: 1</code> plus <code>max_fail_percentage: 0</code> so the first failure stops the rest.'},
+  once:{sim:{strategy:'linear',forks:3,once:[1],fail:{h:0,t:1}},code:'  run_once task fails on cl-dev1',
+    what:'run_once shares its result with every host in the batch, so when the Teams post fails on cl-dev1, <b>all hosts in the batch</b> are marked failed and the patches never run.',
+    fix:'For non-critical steps such as notifications, add <code>ignore_errors: true</code> or <code>failed_when: false</code>. Run them with <code>delegate_to: localhost</code> so a flaky host can\'t take everyone down.'}
+};
+const failStep=(s,key)=>{const f=FAILX[key],el=mx(s);clock(s,null);reset(el);showBatches(el,f.batches||null);
+  const set=(q,t)=>{const e=s.querySelector(q);if(e)e.textContent=t;};set('[data-forks]','  # forks: 3');set('[data-ser]','  serial: 2');set('[data-thr]','  throttle: 1');set('[data-ser2]','- hosts: nonprod');set('[data-strat]','  strategy: host_pinned');
+  const c=s.querySelector('.code');let ln=c.querySelector('.failln');if(!ln){ln=document.createElement('span');ln.className='ln failln';c.appendChild(ln);}ln.textContent=f.code;
+  c.classList.add('spot-on');c.querySelectorAll('.ln').forEach(l=>l.classList.toggle('fl',l===ln));
+  s.querySelector('.px').innerHTML='<b style="color:var(--v)">Failure case.</b> See the box below.';
+  const box=s.querySelector('.failbox');box.querySelector('.fw').innerHTML=f.what;box.querySelector('.ff2').innerHTML=f.fix;box.classList.add('show');
+  play(el,simulate(f.sim));};
+/* ---------- hooks ---------- */
+const mx=s=>s.querySelector('[data-mx]');
+const hooks={
+  title(s){const el=$('mx1');const loop=()=>{reset(el);play(el,simulate({strategy:'free',forks:7}),()=>later(1600,loop));};loop();},
+  linear(s,n){const el=mx(s);const F=[7,7,3,1][n];s.querySelector('[data-forks]').textContent=`  # forks: ${F}`;s.querySelector('[data-forks]').classList.toggle('fl',n>1);s.querySelector('.code').classList.toggle('spot-on',n>1);
+    const X=['Seven hosts, four tasks. Press → to run the play.','<b>forks: 7</b>: all hosts start task 1 together. The fast cloud hosts then <b>sit idle</b> (outlined) until slow op-stg1 finishes, before anyone starts task 2.','<b>forks: 3</b>: task 1 runs on 3 hosts, then the next 3, then the last one. Still nobody starts task 2 early.','<b>forks: 1</b>: one host at a time, task by task. Slowest, but easiest to follow in the log.'];
+    px(s,X[n]);clock(s,null);reset(el);if(n)play(el,simulate({strategy:'linear',forks:F}),t=>clock(s,t));},
+  free(s,n){const el=mx(s);const X=['Same seven hosts. Now each host moves on as soon as its own task is done.','<b>strategy: free</b>: cloud hosts race ahead and finish first. Nobody waits. Compare the total with linear.','Trade-offs: output from different hosts <b>interleaves</b>, and you can\'t assume other hosts have done task 2 yet. Use it only for hosts that don\'t depend on each other.'];
+    px(s,X[n]);clock(s,null);reset(el);if(n===1){play(el,simulate({strategy:'free',forks:7}),t=>clock(s,t));}if(n===2){play(el,simulate({strategy:'linear',forks:7}),t=>clock(s,t,'linear, for comparison'));}},
+  pinned(s,n){const el=mx(s);const st=['  strategy: free','  strategy: free','  strategy: host_pinned'][n];const l=s.querySelector('[data-strat]');l.textContent=st;l.classList.toggle('fl',n>0);s.querySelector('.code').classList.toggle('spot-on',n>0);
+    const X=['With only <b>3 forks</b> for 7 hosts, the difference between free and host_pinned shows up.','<b>free</b> with 3 forks: forks hop between hosts, so many hosts are <b>part-way through</b> the play at once.','<b>host_pinned</b>: a fork stays with its host until that host finishes the whole play. Then the next host starts. At most 3 hosts are ever mid-play.'];
+    px(s,X[n]);clock(s,null);reset(el);if(n)play(el,simulate({strategy:n===1?'free':'pinned',forks:3}),t=>clock(s,t));},
+  dbg(s,n){const L=[3,5,6,8][n];s.querySelectorAll('#term .ln').forEach((l,k)=>l.style.opacity=k<L?1:0);
+    $('dbx').innerHTML=['<b>strategy: debug</b> runs like linear, but when a task fails it opens an interactive prompt instead of moving on.','<b>p task.args</b> prints what the task was given. You can also print <code>task_vars</code> or the <code>result</code>.','Change an argument in place to test a fix…','…then <b>redo</b> runs the task again. <b>continue</b> moves on, <b>quit</b> stops. It needs a terminal, so use it locally with ansible-playbook or ansible-navigator, not in AAP job runs.'][n];},
+  unit(s,n){const el=mx(s);const p=s.querySelector('.panel');p.classList.toggle('unit-on',n>0);p.querySelectorAll('.ur').forEach(r=>r.classList.toggle('fl',+r.dataset.u===n));
+    clock(s,null);reset(el);showBatches(el,null);if(!n)return;
+    const O=[null,{strategy:'linear',forks:3},{strategy:'free',forks:3},{strategy:'pinned',forks:3},{strategy:'linear',forks:3,batches:HOSTS.map((_,k)=>[k])}][n];
+    play(el,simulate(O),t=>clock(s,t));},
+  serial(s,n){const el=mx(s);const B=[null,[[0,1],[2,3],[4,5],[6]],[[0,1,2],[3,4,5],[6]],[[0],[1,2,3],[4,5,6]]][n];
+    const L=['  serial: 2','  serial: 2','  serial: "50%"','  serial: [1, "50%", "100%"]'][n];s.querySelector('[data-ser]').textContent=L;
+    px(s,['<b>serial</b> splits the play into batches. Each batch runs <b>every task</b> before the next batch starts. Works with any strategy.','<b>serial: 2</b>: two hosts at a time. The last batch has whatever is left.','<b>serial: "50%"</b>: 50% of 7 hosts, rounded down, gives batches of 3, 3 and 1.','<b>A list</b>: a canary of 1 host, then 50% (3 hosts), then the last size again for the rest. Failures are counted <b>per batch</b>.'][n]);
+    clock(s,null);reset(el);showBatches(el,B);if(n)play(el,simulate({strategy:'linear',forks:7,batches:B}),t=>clock(s,t));},
+  throttle(s,n){const el=mx(s);const l=s.querySelector('[data-thr]');l.textContent=n===2?'  throttle: 1':'  # no throttle';
+    px(s,['A rolling restart where only one app instance may restart at a time.','No throttle: with forks 7, all seven restart <b>together</b>, so the service is briefly down everywhere.','<b>throttle: 1</b> on just the restart task: restarts happen one at a time while every other task still uses all forks. throttle can only lower concurrency, never raise it.'][n]);
+    clock(s,null);reset(el);if(n)play(el,simulate({strategy:'linear',forks:7,throttle:n===2?{3:1}:{}}),t=>clock(s,t));},
+  once(s,n){const el=mx(s);const B=n===2?[[0,1,2],[3,4,5],[6]]:null;s.querySelector('[data-ser2]').textContent=n===2?'- hosts: nonprod   # serial: 3':'- hosts: nonprod';
+    px(s,['Task 2 posts a message to Teams. We want one message, not seven.','<b>run_once</b>: only the <b>first host</b> runs it; the other hosts get its result and facts.','With <b>serial: 3</b>, run_once fires <b>once per batch</b>. For a single run across all batches, add <code>when: inventory_hostname == ansible_play_hosts_all[0]</code>. Add <code>delegate_to</code> to choose where it runs.'][n]);
+    clock(s,null);reset(el);showBatches(el,B);if(n)play(el,simulate({strategy:'linear',forks:7,batches:B,once:[1]}),t=>clock(s,t));},
+  order(s,n){const el=mx(s);const names=HOSTS.map((h,k)=>[h,k]);
+    const O=[HOSTS.map((_,k)=>k),HOSTS.map((_,k)=>6-k),[...names].sort().map(x=>x[1]),[...names].sort().reverse().map(x=>x[1]),[3,0,6,2,5,1,4]][n];
+    const K=['inventory','reverse_inventory','sorted','reverse_sorted','shuffle'][n];s.querySelector('[data-ord]').textContent=`  order: ${K}`;
+    place(el,O);s.querySelector('.clock').textContent='first: '+O.slice(0,3).map(k=>HOSTS[k]).join(', ');
+    px(s,['<b>inventory</b> (default): the order the inventory returns. Not guaranteed to match the file.','<b>reverse_inventory</b>: the same list, backwards.','<b>sorted</b>: alphabetical by host name.','<b>reverse_sorted</b>: reverse alphabetical.','<b>shuffle</b>: random on every run. Useful to spread load or catch hidden ordering assumptions.'][n]);
+    reset(el);later(800,()=>play(el,simulate({strategy:'linear',forks:3,order:O,batches:[O]})));},
+  fail(s,n){const el=mx(s);const F={h:3,t:1};const L=['  strategy: linear','  strategy: linear','  any_errors_fatal: true','  strategy: free','  serial: 3\n  max_fail_percentage: 0'][n];s.querySelector('[data-fl]').textContent=L;
+    const X=['Press → to compare four setups.','<b>linear</b> (default): op-motx1 is dropped from the rest of the play. The other six finish. Job result: failed.','<b>any_errors_fatal</b>: the current task finishes, then the play <b>stops for every host</b>.','<b>free</b>: same as linear for the failed host, but the others keep running at their own speed.','<b>serial 3 + max_fail_percentage 0</b>: batch 2 hits a failure, so the play stops and batch 3 (op-stg1) never starts. Batch 1 already changed.'];
+    px(s,X[n]);s.querySelector('.clock').textContent='';reset(el);showBatches(el,n===4?[[0,1,2],[3,4,5],[6]]:null);
+    if(n===1)play(el,simulate({strategy:'linear',fail:F}));if(n===2)play(el,simulate({strategy:'linear',fail:F,fatal:true}));
+    if(n===3)play(el,simulate({strategy:'free',fail:F}));if(n===4)play(el,simulate({strategy:'linear',fail:F,batches:[[0,1,2],[3,4,5],[6]],maxFail:0}));},
+  real(s,n){const c=$('realc');c.classList.toggle('spot-on',n>0);const F=[[],[2],[3],[6,7],[10,11,12],[13,14]][n];c.querySelectorAll('.ln').forEach((l,k)=>l.classList.toggle('fl',F.includes(k)));
+    $('rlx').innerHTML=['A real rolling patch of your on-prem nonprod hosts (uat, motx, pit, mot, stage). Press → to walk through it.',
+      '<b>serial</b>: patch one canary host first, then half, then the rest.','<b>max_fail_percentage: 0</b>: if the canary fails, nothing else is touched.','<b>delegate_to</b>: the load balancer is told to drain this host, so users aren\'t affected.','<b>throttle: 1</b>: within a batch, reboots happen one at a time.','<b>run_once</b>: one Teams message per batch instead of one per host.'][n];}
+};
+
+
+Object.keys(FAILX).forEach(k=>{const orig=hooks[k];hooks[k]=(s,n)=>{const last=maxStep(s);const box=s.querySelector('.failbox');if(box)box.classList.remove('show');const fl=s.querySelector('.failln');if(fl)fl.remove();
+  if(n===last){failStep(s,k);return;}orig(s,n);};});
+/* ---------- build ---------- */
+const ONCE_TASKS=[TASKS[0],['2 · Post to Teams','run_once: true'],TASKS[2],TASKS[3]];
+slides.forEach(s=>{const el=mx(s);if(el)buildMx(el,s.dataset.hook==='once'?ONCE_TASKS:TASKS);});
+buildMx($('mx1'));
+
+/* ---------- engine ---------- */
+const replay=s=>{s.classList.remove('play');void s.offsetWidth;s.classList.add('play');};
+const maxStep=s=>+(s.dataset.steps||0);
+const setStep=(s,n)=>{clearT();s.dataset.step=n;for(let k=1;k<=8;k++)s.classList.toggle('s'+k,k<=n);const h=hooks[s.dataset.hook];if(h)h(s,n);};
+const ui=()=>{$('count').textContent=`${i+1} / ${slides.length}`;$('name').textContent=slides[i].dataset.name||'';$('prog').style.width=`${(i+1)/slides.length*100}%`;$('jumpin').max=slides.length;$('jumpin').placeholder=i+1;};
+const go=n=>{
+  if(n<0||n>=slides.length||n===i) return;
+  const from=slides[i], to=slides[n], dir=n>i?'fwd':'back';
+  root.dataset.tx=(dir==='fwd'?to.dataset.tx:from.dataset.tx)||'fade';root.dataset.dir=dir;
+  const swap=()=>{from.classList.remove('active');to.classList.add('active');setStep(to,dir==='back'&&Math.abs(n-i)===1?maxStep(to):0);i=n;replay(to);ui();};
+  if(!canVT){swap();return;}document.startViewTransition(swap);
+};
+const next=()=>{const s=slides[i],st=+(s.dataset.step||0);if(st<maxStep(s)){setStep(s,st+1);return;}go(i+1);};
+const prev=()=>{const s=slides[i],st=+(s.dataset.step||0);if(st>0){setStep(s,st-1);return;}go(i-1);};
+$('next').addEventListener('click',next);$('prev').addEventListener('click',prev);
+$('jump').addEventListener('submit',e=>{e.preventDefault();const v=parseInt($('jumpin').value,10);if(v>=1&&v<=slides.length)go(v-1);$('jumpin').value='';$('jumpin').blur();});
+stage.addEventListener('click',e=>{if(e.target.closest('.c,.zoom,table,.term'))return;next();});
+document.addEventListener('keydown',e=>{
+  if(e.target.closest('input,select,textarea'))return;
+  if(['ArrowRight','PageDown',' '].includes(e.key)){e.preventDefault();next();}
+  else if(['ArrowLeft','PageUp'].includes(e.key)){e.preventDefault();prev();}
+  else if(e.key==='Home') go(0); else if(e.key==='End') go(slides.length-1);
+  else if(e.key==='g'||e.key==='G'){e.preventDefault();$('jumpin').focus();}
+});
+slides.forEach(s=>{s.dataset.step=0;});
+slides[0].classList.add('active');setStep(slides[0],0);ui();fit();
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Event-Driven Ansible with Datadog</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600&family=Sofia+Sans+Condensed:wght@800&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+/* VOICE: beginner-friendly teaching deck using the team's Datadog and environments
+   IDEA: an alert is a parcel that travels Datadog -> event stream -> activation -> job template -> host
+   PICTURE: node cards in a line with an amber packet hopping between them; rulebook code with focused lines
+   COLOUR and TYPE: purple tag = Datadog, red = EDA, teal = controller/host, amber = focus; Sofia Sans Condensed + Instrument Sans
+   LAYOUT: fixed 16:9 stage scaled to fit, toolbar with arrows and a go-to-slide box */
+
+
+:root{color-scheme:light dark;--bg:light-dark(#fff,#120d0b);--ink:light-dark(#141414,#f3eee9);--mute:light-dark(#6b6b6b,#a59c94);--line:light-dark(#e3dfdb,#2f2622);--soft:light-dark(#f6f3f0,#1c1512);--v:#e5251b;--t:#1d6f86;--k:light-dark(#141414,#efe9e3);--kk:light-dark(#fff,#141414);--g:light-dark(#8b8580,#7d746d);--ok:#1f8a4c;--page:light-dark(#ebe8e5,#070504)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0;margin:0}
+html,body{height:100%}
+body{background:var(--page);color:var(--ink);font:17px/1.5 "Instrument Sans",system-ui,sans-serif;overflow:hidden}
+h1,h2,.big{font-family:"Sofia Sans Condensed",system-ui,sans-serif;font-weight:800;line-height:1.05;text-wrap:balance}
+h1{font-size:92px}h2{font-size:52px}
+code,.mono{font-family:"JetBrains Mono",ui-monospace,monospace}
+#view{position:fixed;inset:0 0 64px;display:grid;place-items:center}
+#stage{width:1280px;height:720px;position:relative;background:var(--bg);border-radius:12px;overflow:hidden;box-shadow:0 12px 50px rgb(0 0 0/.18);view-transition-name:stage;flex:none}
+.slide{position:absolute;inset:0;padding:64px 88px;display:none}
+.slide.active{display:block}
+.tag{display:inline-block;font-size:15px;font-weight:600;color:var(--v);margin-bottom:10px}
+.lead{font-size:21px;color:var(--mute);max-width:32em;margin-top:14px}
+.abs{position:absolute}
+.cap{position:absolute;left:88px;bottom:40px;color:var(--mute);font-size:18px;max-width:54em}
+.cap b{color:var(--ink)}
+
+#bar{position:fixed;left:0;right:0;bottom:0;height:64px;display:flex;align-items:center;gap:12px;padding:0 20px;background:var(--bg);border-top:1px solid var(--line)}
+#prog{position:absolute;left:0;top:-1px;height:3px;background:var(--v);transition:width .4s}
+button{font:600 15px "Instrument Sans",sans-serif;min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+button:focus-visible{outline:3px solid var(--v);outline-offset:2px}
+#count{font-variant-numeric:tabular-nums;color:var(--mute);min-width:60px;text-align:center}
+#name{flex:1;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#hint{font-size:14px;color:var(--mute)}
+@media(max-width:600px){#name,#hint{display:none}}
+
+/* slide transitions */
+::view-transition-old(root),::view-transition-new(root){animation:none}
+::view-transition-group(*){animation-duration:.9s;animation-timing-function:cubic-bezier(.2,.8,.2,1)}
+::view-transition-image-pair(stage){overflow:hidden;border-radius:12px}
+::view-transition-old(stage),::view-transition-new(stage){animation-duration:.7s;animation-timing-function:cubic-bezier(.2,.8,.2,1);animation-fill-mode:both}
+html[data-tx=fade]::view-transition-old(stage){animation-name:fadeOut}
+html[data-tx=fade]::view-transition-new(stage){animation-name:fadeIn}
+html[data-tx=push]::view-transition-old(stage){animation-name:outL}
+html[data-tx=push]::view-transition-new(stage){animation-name:inR}
+html[data-tx=push][data-dir=back]::view-transition-old(stage){animation-name:outR}
+html[data-tx=push][data-dir=back]::view-transition-new(stage){animation-name:inL}
+html[data-tx=zoom]::view-transition-old(stage){animation-name:zoomOut}
+html[data-tx=zoom]::view-transition-new(stage){animation-name:zoomIn}
+html[data-tx=wipe]::view-transition-old(stage){animation:none}
+html[data-tx=wipe]::view-transition-new(stage){animation:wipeIn .8s cubic-bezier(.7,0,.3,1) both}
+html[data-tx=morph]::view-transition-old(stage){animation:fadeOut .3s both}
+html[data-tx=morph]::view-transition-new(stage){animation:fadeIn .45s .3s both}
+@keyframes fadeOut{to{opacity:0}}@keyframes fadeIn{from{opacity:0}}
+@keyframes outL{to{transform:translateX(-100%)}}@keyframes inR{from{transform:translateX(100%)}}
+@keyframes outR{to{transform:translateX(100%)}}@keyframes inL{from{transform:translateX(-100%)}}
+@keyframes zoomOut{to{opacity:0;transform:scale(1.3)}}@keyframes zoomIn{from{opacity:0;transform:scale(.7)}}
+@keyframes wipeIn{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}
+
+/* entrance effects */
+.play [data-fx]{animation-duration:.8s;animation-fill-mode:both;animation-delay:var(--d,0s);animation-timing-function:cubic-bezier(.2,.8,.2,1)}
+.play [data-fx=up]{animation-name:upIn}
+.play [data-fx=pop]{animation-name:popIn}
+.play [data-fx=left]{animation-name:leftIn}
+.play [data-fx=drop]{animation-name:dropIn;animation-timing-function:cubic-bezier(.3,1.4,.5,1)}
+@keyframes upIn{from{transform:translateY(36px);opacity:0}}
+@keyframes leftIn{from{transform:translateX(-60px);opacity:0}}
+@keyframes popIn{0%{transform:scale(0);opacity:0}70%{transform:scale(1.08);opacity:1}100%{transform:scale(1)}}
+@keyframes dropIn{from{transform:translateY(-300px);opacity:0}}
+@keyframes shake1{0%,100%{transform:none}20%,60%{transform:translateX(-8px)}40%,80%{transform:translateX(8px)}}
+@keyframes show{to{opacity:1}}
+
+/* step reveals (s1..s8 are added to the slide as you press →) */
+.su{opacity:0;transform:translateY(24px);transition:opacity .5s,transform .6s cubic-bezier(.2,.8,.2,1)}
+.s1 .su1,.s2 .su2,.s3 .su3,.s4 .su4,.s5 .su5,.s6 .su6{opacity:1;transform:none}
+
+/* ---------- hover zoom (uses the separate `scale` property so it never fights animations) ---------- */
+.zoom{transition:scale .25s cubic-bezier(.2,.8,.2,1),box-shadow .25s;cursor:zoom-in}
+.zoom:hover{scale:1.04;box-shadow:0 14px 40px rgb(0 0 0/.16);z-index:6;position:relative}
+.abs.zoom:hover,.ibox.zoom:hover,.out.zoom:hover,.code.zoom:hover{position:absolute}
+/* ---------- spotlight ---------- */
+.spot-on .ln:not(.fl){opacity:.4}
+.ln{display:block;padding:0 10px 0 2.2em;text-indent:-1.6em;margin:0 -10px;border-radius:5px;white-space:pre-wrap;overflow-wrap:anywhere;transition:opacity .3s,background .3s,box-shadow .3s}
+.ln.fl{background:rgb(242 169 0/.22);box-shadow:inset 4px 0 0 #f2a900}
+.ring{outline:3px solid #f2a900;outline-offset:4px;border-radius:12px;transition:outline-color .3s}
+/* ---------- the three input inventories ---------- */
+.ibox{position:absolute;left:88px;width:330px;border-radius:14px;border:2px solid var(--line);background:var(--bg);padding:10px 12px;transition:opacity .35s,border-color .35s}
+.ibox h4{font:600 14px "Instrument Sans",sans-serif;display:flex;justify-content:space-between;margin-bottom:8px}
+.ibox h4 span{color:var(--mute);font-weight:400}
+.ibox.off{opacity:.28}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.hc{position:relative;font:500 13px "JetBrains Mono",monospace;padding:5px 9px;border-radius:7px;border:1.5px solid var(--line);background:var(--soft);transition:scale .2s,background .3s,border-color .3s,color .3s,opacity .3s;cursor:help}
+.hc:hover{scale:1.25;z-index:20}
+.hc:hover::after{content:attr(data-tip);position:absolute;left:50%;top:calc(100% + 8px);transform:translateX(-50%);white-space:pre;background:#16110f;color:#efe9e3;font:500 11px/1.5 "JetBrains Mono",monospace;padding:8px 10px;border-radius:8px;z-index:30;box-shadow:0 8px 24px rgb(0 0 0/.3)}
+.hc.hit{background:#f2a900;border-color:#c98a00;color:#141414}
+.hc.dim{opacity:.3}
+.i0 .hc{border-left:4px solid #2f6fd6}.i1 .hc{border-left:4px solid var(--t)}.i2 .hc{border-left:4px solid var(--g)}
+/* ---------- code + limit ---------- */
+.code{position:absolute;left:446px;top:186px;width:370px;background:#16110f;color:#efe9e3;border-radius:14px;padding:16px 20px;font:500 14px/1.85 "JetBrains Mono",monospace;overflow:hidden}
+.code .cap2{display:block;color:#8b8580;font-size:12px;margin-bottom:6px}
+.limit{position:absolute;left:446px;width:370px;display:flex;align-items:center;gap:10px;font:500 15px "JetBrains Mono",monospace}
+.limit label{font:600 14px "Instrument Sans",sans-serif;color:var(--mute)}
+.limit div{flex:1;padding:8px 12px;border:2px solid var(--k);border-radius:9px;background:var(--bg);min-height:40px;transition:background .3s}
+.limit.fl div{background:rgb(242 169 0/.22);border-color:#f2a900}
+.err{position:absolute;left:446px;width:370px;padding:10px 14px;border-radius:10px;background:var(--v);color:#fff;font:500 13px "JetBrains Mono",monospace;animation:shake1 .5s 2}
+/* ---------- output constructed inventory ---------- */
+.out{position:absolute;left:844px;top:180px;width:348px;min-height:420px;border:3px solid var(--k);border-radius:16px;padding:12px 14px;background:var(--bg)}
+.out>h4{font:800 22px "Sofia Sans Condensed",sans-serif;margin-bottom:8px}
+.grp{margin-bottom:9px;animation:popIn .45s both}
+.grp b{display:block;font:600 13px "JetBrains Mono",monospace;color:var(--v);margin-bottom:4px}
+.grp b span{color:var(--mute);font-weight:400}
+.grp .hc{font-size:12px;padding:3px 7px}
+.vrow{display:grid;grid-template-columns:96px minmax(0,1fr);gap:8px;font:500 12.5px "JetBrains Mono",monospace;padding:4px 0;border-bottom:1px dashed var(--line);animation:upIn .4s both}
+.vrow span{color:var(--t)}
+.empty{color:var(--mute);font-size:15px;padding:18px 4px}
+.note{position:absolute;left:88px;right:88px;bottom:24px;font-size:17px;color:var(--mute)}
+.note b{color:var(--ink)}
+.arrowflow{position:absolute;top:378px;font:800 34px "Sofia Sans Condensed",sans-serif;color:#f2a900}
+/* ---------- misc slides ---------- */
+.formf{position:absolute;left:88px;top:170px;width:560px;border:2px solid var(--line);border-radius:16px;padding:18px 22px}
+.ff{padding:6px 12px;border-radius:10px;margin-bottom:4px;transition:opacity .3s,background .3s}
+.ff b{display:block;font-size:17px}
+.ff span{font-size:14px;color:var(--mute)}
+.ff div{margin-top:3px;border:2px solid var(--line);border-radius:8px;padding:6px 10px;font:500 14px "JetBrains Mono",monospace;background:var(--bg)}
+.spot-on .ff:not(.fl){opacity:.35}
+.ff.fl{background:rgb(242 169 0/.16);box-shadow:inset 4px 0 0 #f2a900}
+.side{position:absolute;left:700px;top:200px;width:492px;font-size:19px;color:var(--mute)}
+.side b{color:var(--ink)}
+.side p{transition:opacity .3s}
+.tbl{position:absolute;left:88px;top:186px;width:1104px;border-collapse:collapse;font-size:16px}
+.tbl th{text-align:left;font-size:13px;color:var(--mute);padding:8px 12px;border-bottom:2px solid var(--k)}
+.tbl td{padding:9px 12px;border-bottom:1px solid var(--line);font-family:"JetBrains Mono",monospace;font-size:15px}
+.tbl tr{transition:background .2s,scale .2s}
+.tbl tbody tr:hover,.tbl tr.sel{background:rgb(242 169 0/.2)}
+.flow{position:absolute;top:250px;width:250px;height:150px;border-radius:16px;border:2px solid var(--line);padding:16px 18px;transition:opacity .35s,border-color .35s,background .35s}
+.flow b{display:block;font:800 24px "Sofia Sans Condensed",sans-serif}
+.flow span{font-size:14px;color:var(--mute)}
+.spot-on .flow:not(.fl){opacity:.35}
+.flow.fl{border-color:#f2a900;background:rgb(242 169 0/.1)}
+.vs2{position:absolute;top:190px;width:530px;border-radius:16px;border:2px solid var(--line);padding:20px 24px}
+.vs2 h3{font:800 30px "Sofia Sans Condensed",sans-serif}
+.vs2 li{margin:8px 0 0 18px;font-size:16px}
+.cheat{position:absolute;left:88px;width:1104px;top:170px;border-collapse:collapse;font-size:15.5px}
+.cheat td{padding:6px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+.cheat td:first-child{font-weight:600;width:34%}
+.cheat td:nth-child(2){font-family:"JetBrains Mono",monospace;font-size:14px;color:var(--v)}
+.cheat th{text-align:left;font-size:13px;color:var(--mute);padding:6px 12px;border-bottom:2px solid var(--k)}
+.cheat tr:hover td{background:rgb(242 169 0/.14)}
+/* ---------- toolbar page jump ---------- */
+#jump{display:flex;align-items:center;gap:6px;font-size:14px;color:var(--mute)}
+#jump input{width:64px;min-height:44px;font:600 16px "Instrument Sans",sans-serif;text-align:center;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+#jump input:focus-visible{outline:3px solid var(--v);outline-offset:2px}
+#hint{display:none}
+@media (prefers-reduced-motion:reduce){.zoom:hover,.hc:hover{scale:1}}
+.failbox{position:absolute;left:88px;top:500px;width:1104px;display:grid;grid-template-columns:1fr 1fr;gap:16px;opacity:0;transform:translateY(20px);transition:opacity .4s,transform .5s;pointer-events:none}
+.failbox.show{opacity:1;transform:none;pointer-events:auto}
+.failbox>div{border-radius:12px;padding:12px 16px;font-size:15px}
+.failbox>div:first-child{background:light-dark(#fdecea,#2a1210);border-left:5px solid var(--v)}
+.failbox>div:last-child{background:light-dark(#e9f6ee,#11291b);border-left:5px solid #2e9d5b}
+.failbox>div>b{display:block;font-size:16px;margin-bottom:2px}
+.failbox p{color:var(--ink);line-height:1.45}
+.slide:has(.failbox.show) .key3{display:none}
+/* ---------- EDA visuals ---------- */
+.node{position:absolute;width:190px;height:118px;border-radius:14px;border:2px solid var(--line);background:var(--bg);padding:12px 14px;transition:opacity .35s,border-color .35s,background .35s,box-shadow .35s}
+.node b{display:block;font:800 22px/1.05 "Sofia Sans Condensed",sans-serif}
+.node span{display:block;font-size:13px;color:var(--mute);margin-top:4px;line-height:1.3}
+.node em{position:absolute;left:14px;top:-11px;font:600 11px "Instrument Sans",sans-serif;font-style:normal;background:var(--k);color:var(--kk);padding:2px 8px;border-radius:10px}
+.node.dd em{background:#632ca6;color:#fff}.node.aap em{background:var(--v);color:#fff}.node.tgt em{background:var(--t);color:#fff}
+.wire{position:absolute;height:3px;background:var(--line);top:0}
+.pkt{position:absolute;width:132px;padding:6px 10px;border-radius:9px;background:#f2a900;color:#141414;font:600 12.5px "JetBrains Mono",monospace;text-align:center;box-shadow:0 6px 18px rgb(242 169 0/.45);transition:left .8s cubic-bezier(.6,0,.3,1),top .8s cubic-bezier(.6,0,.3,1),opacity .4s,background .3s;z-index:5}
+.pkt.bad{background:var(--v);color:#fff;box-shadow:0 6px 18px rgb(229 37 27/.45)}
+.spot-on [data-on]:not(.fl){opacity:.32}
+[data-on].fl.node{border-color:#f2a900;background:rgb(242 169 0/.1);box-shadow:0 0 0 4px rgb(242 169 0/.18)}
+.step-note{position:absolute;left:88px;width:1104px;font-size:18px;color:var(--mute)}
+.step-note b{color:var(--ink)}
+.sn{display:none}
+.json2{position:absolute;background:#16110f;color:#efe9e3;border-radius:14px;padding:14px 18px;font:500 13.5px/1.75 "JetBrains Mono",monospace;white-space:pre-wrap}
+.json2 .k{color:#7fc8d9}.json2 .s{color:#8fd19e}.json2 .c{color:#8b8580}
+.json2 .ln{display:block;margin:0 -10px;padding:0 10px;text-indent:0;border-radius:5px;transition:opacity .3s,background .3s,box-shadow .3s}
+.json2.spot-on .ln:not(.fl){opacity:.4}
+.evts{position:absolute;display:grid;gap:8px}
+.ev{display:grid;grid-template-columns:110px 92px minmax(0,1fr);gap:10px;align-items:center;padding:8px 12px;border-radius:10px;border:2px solid var(--line);font:500 13px "JetBrains Mono",monospace;transition:opacity .3s,border-color .3s,background .3s;cursor:help}
+.ev:hover{scale:1.03}
+.ev .t{font-weight:600}
+.ev.fl{border-color:#f2a900;background:rgb(242 169 0/.14)}
+.evts.spot-on .ev:not(.fl){opacity:.35}
+.fires{position:absolute;font:600 14px "Instrument Sans",sans-serif;color:var(--mute)}
+.tl2{position:absolute;left:88px;top:220px;width:1104px;height:150px}
+.tl2 .axis{position:absolute;left:0;right:0;top:60px;height:3px;background:var(--line)}
+.al{position:absolute;top:44px;width:30px;height:34px;border-radius:7px;background:#632ca6;color:#fff;display:grid;place-items:center;font:600 11px "JetBrains Mono",monospace}
+.play .al{animation:popIn .35s var(--d) both}
+.jobs{position:absolute;left:88px;top:330px;width:1104px;display:flex;gap:8px;flex-wrap:wrap}
+.j{width:76px;height:42px;border-radius:8px;background:var(--t);color:#fff;display:grid;place-items:center;font:600 12px "Instrument Sans",sans-serif;opacity:0;transform:translateY(16px);transition:opacity .3s,transform .4s,background .3s}
+.s1 .j{opacity:1;transform:none}
+.s2 .j:not(:first-child){opacity:.12;background:var(--g)}
+.cols3{position:absolute;left:88px;top:190px;width:1104px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.box3{border:2px solid var(--line);border-radius:14px;padding:16px 18px;transition:opacity .35s,border-color .35s,background .35s}
+.box3>b{display:block;font:800 24px "Sofia Sans Condensed",sans-serif}
+.box3 span{font-size:14.5px;color:var(--mute)}
+.box3>code{display:block;font-size:13px;color:var(--v);margin-top:6px;white-space:pre-wrap}
+.spot-on .box3:not(.fl){opacity:.35}
+.box3.fl{border-color:#f2a900;background:rgb(242 169 0/.1)}
+.ba{position:absolute;top:190px;width:530px;border-radius:16px;border:2px solid var(--line);padding:18px 22px}
+.ba h3{font:800 28px "Sofia Sans Condensed",sans-serif}
+.ba ol{margin:10px 0 0 20px;font-size:16px;line-height:1.7}
+.ba .tm{font:800 40px "Sofia Sans Condensed",sans-serif;margin-top:8px}
+</style>
+</head>
+<body>
+<div id="view"><div id="stage">
+
+<!-- 1 TITLE -->
+<section class="slide play" data-tx="fade" data-hook="title" data-name="Title">
+  <div class="abs" style="left:88px;top:110px;width:640px">
+    <span class="tag" data-fx="up">Event-Driven Ansible · with Datadog</span>
+    <h1 data-fx="up" style="--d:.1s;font-size:74px">When something happens, Ansible responds</h1>
+    <p class="lead" data-fx="up" style="--d:.25s">A Datadog alert becomes an event, a rulebook decides what it means, and a job template fixes it, in seconds and without a human in the loop.</p>
+  </div>
+  <div class="node dd zoom" style="left:780px;top:430px;width:130px;height:74px"><em>Datadog</em><b>Alert</b></div>
+  <div class="node aap zoom" style="left:920px;top:430px;width:130px;height:74px"><em>EDA</em><b>Rule</b></div>
+  <div class="node tgt zoom" style="left:1060px;top:430px;width:130px;height:74px"><em>Controller</em><b>Job</b></div>
+  <div class="pkt" id="tpk" style="left:780px;top:396px;width:120px">disk 93%</div>
+</section>
+
+<!-- 2 WHY -->
+<section class="slide" data-tx="push" data-steps="2" data-name="Why EDA (press → twice)">
+  <span class="tag">The problem</span><h2>Alerts wait for a human</h2>
+  <div class="ba zoom su su1" style="left:88px"><h3>Today</h3><ol><li>Datadog: disk 93% on op-uat1</li><li>Page goes to on-call</li><li>Someone logs in to AAP</li><li>Finds and launches "Clean disk"</li><li>Checks the alert recovered</li></ol><div class="tm" style="color:var(--v)">minutes to hours</div></div>
+  <div class="ba zoom su su2" style="left:662px;border-color:#f2a900"><h3>With Event-Driven Ansible</h3><ol><li>Datadog sends the alert to EDA</li><li>A rule matches "disk usage, triggered, nonprod"</li><li>EDA launches "Clean disk" on that host</li><li>Datadog sees recovery</li><li>On-call gets a summary, not a page</li></ol><div class="tm" style="color:#2e9d5b">seconds</div></div>
+  <p class="cap">EDA doesn't replace monitoring. Datadog still detects; EDA decides and acts using your existing job templates.</p>
+</section>
+
+<!-- 3 PIECES -->
+<section class="slide" data-tx="push" data-steps="6" data-name="The pieces (press → six times)">
+  <span class="tag">The building blocks</span><h2>Six pieces, one flow</h2>
+  <div class="spot" data-spot>
+    <div class="node dd zoom" data-on="1" style="left:88px;top:220px"><em>outside AAP</em><b>Event source</b><span>Datadog, GitHub, ServiceNow… sends a webhook</span></div>
+    <div class="node aap zoom" data-on="2" style="left:316px;top:220px"><em>EDA</em><b>Event stream</b><span>A secure URL in EDA with a credential that checks the caller</span></div>
+    <div class="node aap zoom" data-on="3" style="left:544px;top:220px"><em>Git project</em><b>Rulebook</b><span>YAML: sources, rules (condition), actions</span></div>
+    <div class="node aap zoom" data-on="4" style="left:772px;top:220px"><em>EDA</em><b>Activation</b><span>A running rulebook, in a decision environment container</span></div>
+    <div class="node tgt zoom" data-on="5" style="left:1000px;top:220px"><em>Controller</em><b>Job template</b><span>Your normal automation, launched by the rule</span></div>
+    <div class="node zoom" data-on="6" style="left:544px;top:400px;width:418px;height:96px"><em>EDA</em><b>Rule audit</b><span>History: which event arrived, which rule fired, what action ran and how it ended</span></div>
+  </div>
+  <p class="step-note" style="top:560px"><span class="sn" data-sn="0">Press → to meet each piece.</span><span class="sn" data-sn="1"><b>Event source</b>: anything that can POST JSON. Here, a Datadog monitor's webhook.</span><span class="sn" data-sn="2"><b>Event stream</b>: one URL per source, protected by an event-stream credential. Can be put in test mode to inspect payloads.</span><span class="sn" data-sn="3"><b>Rulebook</b>: lives in Git, like playbooks. "If an event looks like this, do that."</span><span class="sn" data-sn="4"><b>Activation</b>: the rulebook running and listening. You map its webhook source to the event stream.</span><span class="sn" data-sn="5"><b>Job template</b>: what actually runs. Same RBAC, credentials, inventory and logs as any AAP job.</span><span class="sn" data-sn="6"><b>Rule audit</b>: your first stop when something did or didn't fire.</span></p>
+</section>
+
+<!-- 4 RULEBOOK -->
+<section class="slide" data-tx="push" data-steps="4" data-name="Rulebook anatomy (press → four times)">
+  <span class="tag">The rulebook</span><h2>Sources, rules, conditions, actions</h2>
+  <div class="json2 zoom spot" style="left:88px;top:186px;width:640px"><span class="ln" data-on="1">- name: Datadog auto-remediation</span><span class="ln" data-on="1">  hosts: all</span><span class="ln" data-on="2">  sources:</span><span class="ln" data-on="2">    - ansible.eda.webhook:      <span class="c"># swapped for the event stream</span></span><span class="ln" data-on="2">        host: 0.0.0.0</span><span class="ln" data-on="2">        port: 5000</span><span class="ln" data-on="3">  rules:</span><span class="ln" data-on="3">    - name: Disk full on nonprod</span><span class="ln" data-on="3">      condition: event.payload.transition == "Triggered"</span><span class="ln" data-on="4">      action:</span><span class="ln" data-on="4">        run_job_template:</span><span class="ln" data-on="4">          name: Clean disk</span><span class="ln" data-on="4">          organization: Platform</span></div>
+  <div class="side" style="left:770px;top:190px;width:422px"><span class="sn" data-sn="0">A rulebook looks like a playbook, but instead of tasks it has <b>sources</b> and <b>rules</b>. Press → to walk through it.</span><span class="sn" data-sn="1"><b>name</b> and <b>hosts</b>. hosts is required, but controller actions like run_job_template use the job template's own inventory.</span><span class="sn" data-sn="2"><b>sources</b>: where events come from. In AAP, a webhook source is swapped for an event stream when you create the activation.</span><span class="sn" data-sn="3"><b>rules</b>: each has a <b>condition</b>, a test on the event. The first matching rule fires.</span><span class="sn" data-sn="4"><b>action</b>: what to do. In AAP, use <b>run_job_template</b> or <b>run_workflow_template</b> so the work runs as a normal, audited job.</span></div>
+</section>
+
+<!-- 5 JOURNEY -->
+<section class="slide" data-tx="zoom" data-steps="7" data-hook="journey" data-name="An event's journey (press → seven times)">
+  <span class="tag">End to end</span><h2>One alert, from Datadog to a fix</h2>
+  <div class="spot" data-spot>
+    <div class="node dd zoom" data-on="1" style="left:88px;top:230px"><em>Datadog</em><b>Monitor</b><span>Disk usage &gt; 90% on op-uat1. Message includes @webhook-aap-eda</span></div>
+    <div class="node aap zoom" data-on="2" style="left:316px;top:230px"><em>EDA</em><b>Event stream</b><span>Checks Basic auth, then forwards the JSON</span></div>
+    <div class="node aap zoom" data-on="3" style="left:544px;top:230px"><em>EDA</em><b>Activation</b><span>Condition: Triggered + disk + not prod</span></div>
+    <div class="node tgt zoom" data-on="4,7" style="left:772px;top:230px"><em>Controller</em><b>Clean disk</b><span>limit: op-uat1 · vars in ansible_eda</span></div>
+    <div class="node tgt zoom" data-on="5" style="left:1000px;top:230px"><em>Host</em><b>op-uat1</b><span>Old logs removed, disk back to 61%</span></div>
+    <div class="node zoom" data-on="6,7" style="left:544px;top:400px;width:418px;height:80px"><em>EDA</em><b>Rule audit</b><span>Event, rule "Disk full on nonprod", action: successful</span></div>
+  </div>
+  <div class="pkt" id="jpk" data-pos="96,190|96,190|324,190|552,190|780,190|1008,190|552,370|780,190">disk 93% · uat1</div>
+  <p class="step-note" style="top:520px"><span class="sn" data-sn="0">Press → to follow one alert.</span><span class="sn" data-sn="1"><b>Datadog</b>: the monitor triggers and calls the webhook named in its message.</span><span class="sn" data-sn="2"><b>Event stream</b>: EDA checks the credential. A bad password gets a 401 and goes no further.</span><span class="sn" data-sn="3"><b>Activation</b>: the rulebook tests the event against its conditions. One rule matches.</span><span class="sn" data-sn="4"><b>Controller</b>: run_job_template launches "Clean disk", limited to the host from the alert.</span><span class="sn" data-sn="5"><b>Host</b>: the playbook frees space. Datadog's next check sees the disk is fine and sends Recovered.</span><span class="sn" data-sn="6"><b>Rule audit</b>: records the event, the rule and the job outcome.</span></p>
+  <div class="failbox su su7"><div><b>What happens if the job fails</b><p>The rule still counts as fired. The job shows Failed in the controller, the rule audit shows the action failed, and Datadog keeps alerting. If the monitor re-notifies, the same rule may fire again.</p></div><div><b>How to handle it</b><p>Make the job template idempotent and safe to re-run. Add a job notification (Teams) on failure. Throttle the rule so re-notifies don't launch a job storm. For anything risky, call a workflow with an on-failure path that pages on-call.</p></div></div>
+</section>
+
+<!-- 6 DATADOG SIDE -->
+<section class="slide" data-tx="push" data-steps="4" data-name="Datadog side: webhook and monitor (press → four times)">
+  <span class="tag">Datadog setup</span><h2>Tell Datadog where to send alerts</h2>
+  <div class="json2 zoom spot" style="left:88px;top:186px;width:600px"><span class="c">Integrations → Webhooks → New</span><span class="ln" data-on="1">Name:  aap-eda</span><span class="ln" data-on="1">URL:   https://aap.example.com/api/eda/v1/external_event_stream/&lt;uuid&gt;/post/</span><span class="ln" data-on="2">Payload:</span><span class="ln" data-on="2">{ <span class="k">"alert_id"</span>:   <span class="s">"$ALERT_ID"</span>,</span><span class="ln" data-on="2">  <span class="k">"title"</span>:      <span class="s">"$EVENT_TITLE"</span>,</span><span class="ln" data-on="2">  <span class="k">"transition"</span>: <span class="s">"$ALERT_TRANSITION"</span>,</span><span class="ln" data-on="2">  <span class="k">"hostname"</span>:   <span class="s">"$HOSTNAME"</span>,</span><span class="ln" data-on="2">  <span class="k">"tags"</span>:       <span class="s">"$TAGS"</span>,</span><span class="ln" data-on="2">  <span class="k">"link"</span>:       <span class="s">"$LINK"</span> }</span><span class="ln" data-on="3">Custom headers: { "Authorization": "Basic &lt;base64 user:pass&gt;" }</span><span class="ln" data-on="4"><span class="c">Monitor message:</span> Disk above 90% on {{host.name}} @webhook-aap-eda</span></div>
+  <div class="side" style="left:730px;top:190px;width:462px"><span class="sn" data-sn="0">Two things in Datadog: a <b>webhook</b> (where and what to send) and a <b>monitor</b> that mentions it.</span><span class="sn" data-sn="1"><b>URL</b>: copy it from the EDA event stream you create. Each stream gets its own URL.</span><span class="sn" data-sn="2"><b>Payload</b>: your own JSON. Datadog fills in the <code>$VARIABLES</code> when it sends. Keep only what your rules need.</span><span class="sn" data-sn="3"><b>Auth</b>: matches the event stream credential. Datadog is listed under Basic authentication and OAuth2 with JWT.</span><span class="sn" data-sn="4"><b>Monitor</b>: putting <code>@webhook-aap-eda</code> in the message makes Datadog call it on trigger, recovery and re-notify.</span></div>
+  <div class="failbox su su4" style="top:540px"><div><b>What happens if EDA is unreachable</b><p>Datadog times out each call after 15 seconds and retries a few times, then gives up. That alert never reaches EDA, and nothing runs.</p></div><div><b>How to handle it</b><p>Keep a human channel on the monitor too (for example <code>@teams-oncall</code>). Monitor the EDA event stream and activation health in Datadog. Test with the stream's forwarding turned off first.</p></div></div>
+</section>
+
+<!-- 7 AAP SIDE -->
+<section class="slide" data-tx="push" data-steps="3" data-name="AAP side: credential, event stream, activation (press → three times)">
+  <span class="tag">AAP setup · Automation Decisions</span><h2>Three things to create in EDA</h2>
+  <div class="cols3 spot" data-spot>
+    <div class="box3 zoom" data-on="1"><b>1 · Credential</b><span>Type: an event stream type that matches Datadog, e.g. Basic Event Stream. Holds the username and password Datadog sends.</span><code>Credentials → Create
+type: Basic Event Stream</code></div>
+    <div class="box3 zoom" data-on="2"><b>2 · Event stream</b><span>Pick the credential. AAP gives you the URL. Choose which headers to keep. Turn <b>Forward events to rulebook activation</b> off while testing.</span><code>Event streams → Create
+headers: (only what you need)</code></div>
+    <div class="box3 zoom" data-on="3"><b>3 · Rulebook activation</b><span>Pick the project and rulebook, a decision environment, the controller credential, then map the webhook source to the event stream.</span><code>Activations → Create
+Event streams ⚙ __SOURCE_1 → datadog</code></div>
+  </div>
+  <p class="cap" style="top:430px;bottom:auto">Test path: send a test notification from the Datadog webhook tile, open the event stream, check the header and body it received, then turn forwarding on.</p>
+  <div class="failbox su su3" style="top:560px"><div><b>What happens if the mapping breaks</b><p>Only webhook-type sources can be swapped. If someone edits the rulebook's sources after mapping, the activation can fail when it restarts, and events stop being processed.</p></div><div><b>How to handle it</b><p>Keep sources stable in Git, name them, and review rulebook changes. Set a restart policy on the activation and alert on its status.</p></div></div>
+</section>
+
+<!-- 8 EVENT SHAPE -->
+<section class="slide" data-tx="fade" data-steps="3" data-name="What the event looks like (press → three times)">
+  <span class="tag">Inside an event</span><h2>What your conditions can see</h2>
+  <div class="json2 zoom spot" style="left:88px;top:186px;width:560px"><span class="ln">event:</span><span class="ln" data-on="1">  payload:</span><span class="ln" data-on="1">    alert_id:   "71234561"</span><span class="ln" data-on="1">    title:      "[Triggered on {host:op-uat1}] Disk usage high"</span><span class="ln" data-on="1,2">    transition: "Triggered"</span><span class="ln" data-on="1">    hostname:   "op-uat1"</span><span class="ln" data-on="1,2">    tags:       "env:uat,team:platform,service:claims-api"</span><span class="ln" data-on="1">    link:       "https://app.datadoghq.com/monitors/…"</span><span class="ln" data-on="3">  meta:</span><span class="ln" data-on="3">    headers: { … only the headers you chose … }</span><span class="ln" data-on="3">    received_at: "2026-12-09T20:41:07Z"</span></div>
+  <div class="side" style="left:690px;top:190px;width:502px"><span class="sn" data-sn="0">Sample event for op-uat1. Press → to see the parts.</span><span class="sn" data-sn="1"><b>event.payload</b> is the JSON body Datadog sent, exactly the fields you put in the webhook payload.</span><span class="sn" data-sn="2">The two fields most rules care about: <b>transition</b> (Triggered, Recovered, Re-Triggered…) and <b>tags</b>, which tell you the environment.</span><span class="sn" data-sn="3"><b>event.meta</b> holds extra info such as the headers you chose to keep. The Authorization header is redacted.</span></div>
+  <p class="cap">Values are samples. Hover over the code to zoom in.</p>
+</section>
+
+<!-- 9 CONDITIONS -->
+<section class="slide" data-tx="push" data-steps="5" data-name="Conditions: which events fire (press → five times)">
+  <span class="tag">Conditions</span><h2>Six alerts arrive. Which ones fire?</h2>
+  <div class="json2 zoom spot" style="left:88px;top:186px;width:520px;font-size:13px"><span class="ln" data-on="1">condition: event.payload.transition == "Triggered"</span><span class="ln" data-on="2">condition: event.payload.title is search("Disk usage")</span><span class="ln" data-on="3">condition: event.payload.tags is not search("env:prod")</span><span class="ln" data-on="4">condition:</span><span class="ln" data-on="4">  all:</span><span class="ln" data-on="4">    - event.payload.transition == "Triggered"</span><span class="ln" data-on="4">    - event.payload.title is search("Disk usage")</span><span class="ln" data-on="4">    - event.payload.tags is not search("env:prod")</span><span class="ln" data-on="5">condition: event.payload.hostname in ["op-uat1", "op-motx1"]</span></div>
+  <div class="evts spot" data-spot style="left:650px;top:186px;width:542px">
+    <div class="ev" data-on="1,2,3,4,5" data-tip=""><span class="t">op-uat1</span><span>Triggered</span><span>Disk usage high · env:uat</span></div>
+    <div class="ev" data-on="2,3"><span class="t">op-uat1</span><span>Recovered</span><span>Disk usage high · env:uat</span></div>
+    <div class="ev" data-on="1,3"><span class="t">cl-dev1</span><span>Triggered</span><span>CPU high · env:dev</span></div>
+    <div class="ev" data-on="1,2"><span class="t">cl-prd1</span><span>Triggered</span><span>Disk usage high · env:prod</span></div>
+    <div class="ev" data-on="1,2,3,4,5"><span class="t">op-motx1</span><span>Triggered</span><span>Disk usage high · env:motx</span></div>
+    <div class="ev" data-on="3"><span class="t">op-stg1</span><span>No Data</span><span>Agent stopped · env:stage</span></div>
+  </div>
+  <p class="step-note" style="top:540px"><span class="sn" data-sn="0">Press → to try conditions one at a time. Highlighted alerts are the ones that would fire.</span><span class="sn" data-sn="1">Only <b>Triggered</b>: ignores Recovered, so a fix doesn't start another fix.</span><span class="sn" data-sn="2"><b>is search</b>: a regex match on text. Picks disk alerts, including a Recovered one and a prod one.</span><span class="sn" data-sn="3"><b>is not search</b>: everything except prod tags.</span><span class="sn" data-sn="4"><b>all:</b> every line must be true. Two alerts left: disk, triggered, nonprod. Use <b>any:</b> for OR.</span><span class="sn" data-sn="5"><b>in</b> a list: an allow-list of hosts that may self-heal.</span></p>
+</section>
+
+<!-- 10 ACTIONS -->
+<section class="slide" data-tx="push" data-steps="5" data-name="Actions (press → five times)">
+  <span class="tag">Actions</span><h2>What a rule can do</h2>
+  <div class="cols3 spot" data-spot style="grid-template-columns:repeat(3,minmax(0,1fr))">
+    <div class="box3 zoom" data-on="1"><b>run_job_template</b><span>Launch a controller job template. Pass the host as limit and the event as variables.</span><code>job_args:
+  limit: "{{ event.payload.hostname }}"</code></div>
+    <div class="box3 zoom" data-on="2"><b>run_workflow_template</b><span>Launch a workflow, for example one with an approval node for prod.</span><code>run_workflow_template:
+  name: Clean disk (approval)</code></div>
+    <div class="box3 zoom" data-on="3"><b>debug</b><span>Print the matched event in the activation log. Ideal while writing conditions.</span><code>action:
+  debug:</code></div>
+    <div class="box3 zoom" data-on="4"><b>post_event / set_fact</b><span>Feed information back into the rulebook so later rules can react, such as "cleanup already ran".</span><code>post_event:
+  event: { cleaned: op-uat1 }</code></div>
+    <div class="box3 zoom" data-on="5"><b>Reading the event in the playbook</b><span>EDA passes the event as <code>ansible_eda</code>. Turn on <b>Prompt on launch</b> for Variables (and Limit) in the job template.</span><code>{{ ansible_eda.event.payload.title }}</code></div>
+    <div class="box3 zoom" data-on="5"><b>Job template settings</b><span>Variables: prompt on launch. Limit: prompt on launch. Without them the event data and limit are ignored.</span><code>Prompt on launch ✓ Variables
+Prompt on launch ✓ Limit</code></div>
+  </div>
+</section>
+
+<!-- 11 THROTTLE -->
+<section class="slide" data-tx="push" data-steps="2" data-name="Alert storms: throttle (press → twice)">
+  <span class="tag">Duplicates</span><h2>One problem, twelve alerts</h2>
+  <div class="tl2"><div class="axis"></div></div>
+  <div class="jobs" id="jobs"></div>
+  <div class="json2 zoom" style="left:88px;top:420px;width:560px"><span class="ln">throttle:</span><span class="ln">  once_within: 10 minutes</span><span class="ln">  group_by_attributes:</span><span class="ln">    - event.payload.hostname</span></div>
+  <div class="side" style="left:700px;top:420px;width:492px;font-size:17px"><span class="sn" data-sn="0">op-uat1's disk alert re-notifies and flaps: 12 webhook calls in a few minutes.</span><span class="sn" data-sn="1"><b>No throttle</b>: 12 matching events, 12 "Clean disk" jobs on the same host, fighting each other.</span><span class="sn" data-sn="2"><b>throttle once_within 10 minutes, per hostname</b>: the first alert fires, the rest are ignored for that host. Another host still gets its own job.</span></div>
+</section>
+
+<!-- 12 PROD SAFETY -->
+<section class="slide" data-tx="push" data-steps="3" data-name="Nonprod vs prod (press → three times)">
+  <span class="tag">Your environments</span><h2>Auto-fix nonprod, ask before prod</h2>
+  <div class="spot" data-spot>
+    <div class="node dd zoom" style="left:88px;top:300px"><em>Datadog</em><b>Disk alert</b><span>tags tell us the env</span></div>
+    <div class="node aap zoom" data-on="1,2,3" style="left:344px;top:300px"><em>Rule set</em><b>Route by env tag</b><span>dev, ditx, uat, motx, pit, mot, stage, prod</span></div>
+    <div class="node tgt zoom" data-on="1" style="left:620px;top:200px;width:250px"><em>nonprod</em><b>run_job_template</b><span>Clean disk, now. dev, ditx, uat, motx, pit, mot</span></div>
+    <div class="node zoom" data-on="2" style="left:620px;top:340px;width:250px"><em>stage</em><b>run_job_template + notify</b><span>Clean disk, then post to Teams</span></div>
+    <div class="node aap zoom" data-on="3" style="left:620px;top:480px;width:250px"><em>prod</em><b>run_workflow_template</b><span>Approval node, then clean disk, then verify</span></div>
+  </div>
+  <div class="side" style="left:920px;top:200px;width:272px;font-size:17px"><span class="sn" data-sn="0">One rulebook, three rules, chosen by the <b>env:</b> tag Datadog sends.</span><span class="sn" data-sn="1"><b>Nonprod</b>: fix immediately. Low risk, fast feedback.</span><span class="sn" data-sn="2"><b>Stage</b>: fix, but tell the team, because it mirrors prod.</span><span class="sn" data-sn="3"><b>Prod</b>: a workflow with an approval node. EDA prepares the fix; a human approves.</span></div>
+</section>
+
+<!-- 13 FAILURES -->
+<section class="slide" data-tx="wipe" data-name="Failure scenarios">
+  <span class="tag">When things go wrong · hover a row</span><h2>Failure scenarios and fixes</h2>
+  <table class="tbl" data-fx="up" style="--d:.1s;top:180px">
+    <thead><tr><th>What goes wrong</th><th>What you'll see</th><th>How to handle it</th></tr></thead>
+    <tbody>
+      <tr><td>Wrong password in Datadog</td><td>401 on the event stream; nothing in rule audit</td><td>Match the credential; test with forwarding off</td></tr>
+      <tr><td>Condition never matches</td><td>Event received, no rule fired</td><td>Add a debug rule; compare with the stream's body</td></tr>
+      <tr><td>Job template fails</td><td>Action failed in rule audit, alert stays red</td><td>Idempotent job, failure notification, workflow rollback</td></tr>
+      <tr><td>Event data or limit ignored</td><td>Job runs on all hosts / no ansible_eda vars</td><td>Prompt on launch for Variables and Limit</td></tr>
+      <tr><td>Alert storm</td><td>Many identical jobs</td><td>throttle once_within + group_by host</td></tr>
+      <tr><td>Fix triggers another alert</td><td>Remediation loop</td><td>Only act on Triggered; throttle; cap retries</td></tr>
+      <tr><td>Activation stopped or crashed</td><td>Events not processed</td><td>Restart policy; monitor activation status</td></tr>
+      <tr><td>Wrong host targeted</td><td>Job hits more than one host</td><td>limit from event.payload.hostname; allow-list</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- 14 DEFAULTS -->
+<section class="slide" data-tx="push" data-name="Defaults and limits">
+  <span class="tag">Defaults · hover a row</span><h2>What you get if you set nothing</h2>
+  <table class="tbl" data-fx="up" style="--d:.1s;top:180px">
+    <thead><tr><th>Setting</th><th>Default</th><th>Meaning</th></tr></thead>
+    <tbody>
+      <tr><td>Event stream URL</td><td>random UUID</td><td>Hard to guess; a fixed one needs extra protection</td></tr>
+      <tr><td>Event stream headers</td><td>empty</td><td>No headers are added to the event</td></tr>
+      <tr><td>run_job_template include_events</td><td>true</td><td>The matching event is sent to the job as ansible_eda</td></tr>
+      <tr><td>Rule throttle</td><td>none</td><td>Every matching event fires the action</td></tr>
+      <tr><td>Job template prompts</td><td>off</td><td>Event variables and limit are ignored until you enable them</td></tr>
+      <tr><td>Datadog webhook timeout</td><td>15 s per call</td><td>Then a small number of retries</td></tr>
+      <tr><td>Datadog notifications</td><td>trigger, recovery, re-notify</td><td>Your rules see all of them, so filter on transition</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- 15 FULL EXAMPLE -->
+<section class="slide" data-tx="zoom" data-steps="4" data-name="Full rulebook (press → four times)">
+  <span class="tag">Putting it together</span><h2>The full Datadog rulebook</h2>
+  <div class="json2 zoom spot" style="left:88px;top:176px;width:660px;font-size:12.8px;line-height:1.62"><span class="ln">- name: Datadog auto-remediation</span><span class="ln">  hosts: all</span><span class="ln">  sources:</span><span class="ln">    - ansible.eda.webhook: { host: 0.0.0.0, port: 5000 }</span><span class="ln">  rules:</span><span class="ln" data-on="1">    - name: Disk full on nonprod</span><span class="ln" data-on="1">      condition:</span><span class="ln" data-on="1">        all:</span><span class="ln" data-on="1">          - event.payload.transition == "Triggered"</span><span class="ln" data-on="1">          - event.payload.title is search("Disk usage")</span><span class="ln" data-on="1">          - event.payload.tags is not search("env:prod")</span><span class="ln" data-on="2">      throttle:</span><span class="ln" data-on="2">        once_within: 10 minutes</span><span class="ln" data-on="2">        group_by_attributes: [ event.payload.hostname ]</span><span class="ln" data-on="3">      action:</span><span class="ln" data-on="3">        run_job_template:</span><span class="ln" data-on="3">          name: Clean disk</span><span class="ln" data-on="3">          organization: Platform</span><span class="ln" data-on="3">          job_args: { limit: "{{ event.payload.hostname }}" }</span><span class="ln" data-on="4">    - name: Disk full on prod</span><span class="ln" data-on="4">      condition: event.payload.transition == "Triggered" and event.payload.tags is search("env:prod")</span><span class="ln" data-on="4">      action:</span><span class="ln" data-on="4">        run_workflow_template: { name: Clean disk (approval), organization: Platform }</span></div>
+  <div class="side" style="left:790px;top:190px;width:402px;font-size:17px"><span class="sn" data-sn="0">Everything from this deck in one file. Press → to walk through it.</span><span class="sn" data-sn="1"><b>Condition</b>: disk alerts, just triggered, not prod.</span><span class="sn" data-sn="2"><b>Throttle</b>: one cleanup per host per 10 minutes.</span><span class="sn" data-sn="3"><b>Action</b>: launch "Clean disk" on just that host.</span><span class="sn" data-sn="4"><b>Prod</b>: same alert, but a workflow with an approval node.</span></div>
+</section>
+
+<!-- 16 CHEAT -->
+<section class="slide" data-tx="push" data-name="Cheat sheet">
+  <span class="tag">Cheat sheet · hover a row</span>
+  <table class="cheat" data-fx="up" style="--d:.1s">
+    <tr><th>I want to…</th><th>Use</th><th>Where</th></tr>
+    <tr><td>Receive Datadog alerts securely</td><td>Event stream + Basic credential</td><td>AAP → Automation Decisions</td></tr>
+    <tr><td>Send alerts to EDA</td><td>Webhook + @webhook-name in monitor</td><td>Datadog</td></tr>
+    <tr><td>See what arrived</td><td>Event stream details, forwarding off</td><td>AAP</td></tr>
+    <tr><td>Act only on new problems</td><td>transition == "Triggered"</td><td>Rule condition</td></tr>
+    <tr><td>Match text or tags</td><td>is search("env:prod")</td><td>Rule condition</td></tr>
+    <tr><td>Several tests at once</td><td>all: / any:</td><td>Rule condition</td></tr>
+    <tr><td>Run a fix on that host</td><td>run_job_template + job_args.limit</td><td>Rule action</td></tr>
+    <tr><td>Use alert data in the playbook</td><td>ansible_eda.event.payload</td><td>Job template, prompt on launch</td></tr>
+    <tr><td>Avoid job storms</td><td>throttle once_within + group_by</td><td>Rule</td></tr>
+    <tr><td>Human approval for prod</td><td>run_workflow_template + approval node</td><td>Rule action + workflow</td></tr>
+    <tr><td>Find out why nothing ran</td><td>Rule audit, debug action</td><td>AAP</td></tr>
+  </table>
+</section>
+
+</div></div>
+<div id="bar">
+  <div id="prog"></div>
+  <button id="prev" type="button" aria-label="Previous slide">←</button>
+  <span id="count"></span>
+  <button id="next" type="button" aria-label="Next slide">→</button>
+  <form id="jump"><label for="jumpin">Go to</label><input id="jumpin" type="number" min="1" inputmode="numeric" aria-label="Slide number"><button type="submit">Go</button></form>
+  <span id="name"></span>
+  <span id="hint"></span>
+</div>
+<script>
+{
+const root=document.documentElement, stage=document.getElementById('stage'), view=document.getElementById('view');
+const slides=[...document.querySelectorAll('.slide')];
+const canVT=!!document.startViewTransition;
+const $=id=>document.getElementById(id);
+let i=0, timers=[];
+const later=(ms,f)=>timers.push(setTimeout(f,ms));
+const clearT=()=>{timers.forEach(clearTimeout);timers=[];};
+const fit=()=>{const s=Math.min(view.clientWidth/1300,view.clientHeight/740);stage.style.transform=`scale(${s})`;};
+const ro=new ResizeObserver(fit);ro.observe(view);
+
+/* throttle slide: 12 alerts + 12 would-be jobs */
+{const tl=document.querySelector('.tl2');let h='';for(let k=0;k<12;k++)h+=`<div class="al" style="left:${k*90+10}px;--d:${.15+k*.12}s" title="Datadog webhook ${k+1}: op-uat1 disk alert">${k+1}</div>`;tl.insertAdjacentHTML('beforeend',h+'<div style="position:absolute;left:0;top:0;font-size:14px;color:var(--mute)">Datadog webhooks for op-uat1 over ~6 minutes</div>');
+ $('jobs').innerHTML=Array.from({length:12},(_,k)=>`<div class="j" style="transition-delay:${k*.06}s">job ${k+1}</div>`).join('');}
+
+const hooks={
+  title(s){const p=$('tpk');const xs=[780,920,1060];let k=0;const loop=()=>{p.style.left=xs[k%3]+'px';p.style.background=k%3===2?'#2e9d5b':'#f2a900';p.style.color=k%3===2?'#fff':'#141414';p.textContent=['disk 93%','rule matched','Clean disk ✓'][k%3];k++;later(1400,loop);};loop();}
+};
+
+const setStep=(s,n)=>{clearT();s.dataset.step=n;for(let k=1;k<=8;k++)s.classList.toggle('s'+k,k<=n);
+  s.querySelectorAll('[data-on]').forEach(e=>e.classList.toggle('fl',e.dataset.on.split(',').map(Number).includes(n)));
+  s.querySelectorAll('.spot').forEach(c=>c.classList.toggle('spot-on',n>0&&!!c.querySelector('.fl')));
+  const sns=[...s.querySelectorAll('[data-sn]')];if(sns.length){const best=Math.max(...sns.map(e=>+e.dataset.sn).filter(v=>v<=n));sns.forEach(e=>e.style.display=+e.dataset.sn===best?'inline':'none');}
+  s.querySelectorAll('[data-pos]').forEach(e=>{const p=e.dataset.pos.split('|');const [x,y]=p[Math.min(n,p.length-1)].split(',');e.style.left=x+'px';e.style.top=y+'px';e.style.opacity=n?1:.0;});
+  const h=hooks[s.dataset.hook];if(h)h(s,n);};
+const replay=s=>{s.classList.remove('play');void s.offsetWidth;s.classList.add('play');};
+const maxStep=s=>+(s.dataset.steps||0);
+const ui=()=>{$('count').textContent=`${i+1} / ${slides.length}`;$('name').textContent=slides[i].dataset.name||'';$('prog').style.width=`${(i+1)/slides.length*100}%`;$('jumpin').max=slides.length;$('jumpin').placeholder=i+1;};
+const go=n=>{
+  if(n<0||n>=slides.length||n===i) return;
+  const from=slides[i], to=slides[n], dir=n>i?'fwd':'back';
+  root.dataset.tx=(dir==='fwd'?to.dataset.tx:from.dataset.tx)||'fade';root.dataset.dir=dir;
+  const swap=()=>{from.classList.remove('active');to.classList.add('active');setStep(to,dir==='back'&&Math.abs(n-i)===1?maxStep(to):0);i=n;replay(to);ui();};
+  if(!canVT){swap();return;}document.startViewTransition(swap);
+};
+const next=()=>{const s=slides[i],st=+(s.dataset.step||0);if(st<maxStep(s)){setStep(s,st+1);return;}go(i+1);};
+const prev=()=>{const s=slides[i],st=+(s.dataset.step||0);if(st>0){setStep(s,st-1);return;}go(i-1);};
+$('next').addEventListener('click',next);$('prev').addEventListener('click',prev);
+$('jump').addEventListener('submit',e=>{e.preventDefault();const v=parseInt($('jumpin').value,10);if(v>=1&&v<=slides.length)go(v-1);$('jumpin').value='';$('jumpin').blur();});
+stage.addEventListener('click',e=>{if(e.target.closest('.zoom,table,.ev,.al'))return;next();});
+document.addEventListener('keydown',e=>{
+  if(e.target.closest('input,select,textarea'))return;
+  if(['ArrowRight','PageDown',' '].includes(e.key)){e.preventDefault();next();}
+  else if(['ArrowLeft','PageUp'].includes(e.key)){e.preventDefault();prev();}
+  else if(e.key==='Home') go(0); else if(e.key==='End') go(slides.length-1);
+  else if(e.key==='g'||e.key==='G'){e.preventDefault();$('jumpin').focus();}
+});
+slides.forEach(s=>{s.dataset.step=0;});
+slides[0].classList.add('active');setStep(slides[0],0);ui();fit();
+}
+</script>
+</body>
+</html>

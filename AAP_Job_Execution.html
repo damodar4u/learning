@@ -81,6 +81,29 @@ html[data-tx=morph]::view-transition-new(stage){animation:fadeIn .45s .3s both}
 .s1 .su1,.s2 .su2,.s3 .su3,.s4 .su4,.s5 .su5,.s6 .su6{opacity:1;transform:none}
 
 .s1 #slc .h{opacity:.25}
+
+/* task x host matrix */
+.mx{position:absolute;display:grid;gap:6px}
+.mx .c{height:38px;border-radius:6px;background:var(--soft);border:1px solid var(--line);transition:background .3s,border-color .3s}
+.mx .c.run{animation:cellRun .45s var(--hd,0s) both}
+@keyframes cellRun{0%{background:var(--soft)}40%{background:#f2a900;border-color:#f2a900}100%{background:var(--t);border-color:var(--t)}}
+.mx .c.fl{animation:cellFail .45s var(--hd,0s) both}
+@keyframes cellFail{0%{background:var(--soft)}40%{background:#f2a900}100%{background:var(--v);border-color:var(--v)}}
+.mx .c.ig{animation:cellIg .45s var(--hd,0s) both}
+@keyframes cellIg{0%{background:var(--soft)}100%{background:#f2a900;border-color:#c98a00}}
+.mx .c.sk{animation:cellSk .3s var(--hd,0s) both}
+@keyframes cellSk{to{background:repeating-linear-gradient(45deg,var(--line) 0 6px,transparent 6px 12px);border-color:var(--line)}}
+.mx .hl{font:500 13px "JetBrains Mono",monospace;color:var(--mute);text-align:center;align-self:end}
+.mx .tl{font-size:15px;font-weight:600;align-self:center;white-space:nowrap}
+.status{position:absolute;padding:8px 16px;border-radius:8px;font-weight:600;font-size:16px;opacity:0;transition:opacity .4s}
+.status.show{opacity:1;transition-delay:2.9s}
+.key2{position:absolute;display:flex;gap:16px;font-size:14px;color:var(--mute)}
+.key2 i{display:inline-block;width:16px;height:16px;border-radius:4px;margin-right:6px;vertical-align:-3px}
+.h.new{background:var(--t);border-color:var(--t);color:#fff}
+.h.old{background:var(--soft);color:var(--mute)}
+.h.bad{background:var(--v);border-color:var(--v);color:#fff}
+.h.same{background:light-dark(#d5e9ee,#163640);border-color:var(--t);color:var(--t)}
+
 /* hosts */
 .hosts{position:absolute;display:grid;gap:10px}
 .h{height:46px;border-radius:9px;border:2px solid var(--line);background:var(--bg);display:grid;place-items:center;font:500 14px "JetBrains Mono",monospace;color:var(--mute);transition:background .35s,border-color .35s,color .35s,opacity .35s}
@@ -155,7 +178,7 @@ html[data-tx=morph]::view-transition-new(stage){animation:fadeIn .45s .3s both}
 .knob.p b::after{content:" · prompt on launch";color:var(--v);font-size:13px;font-weight:600}
 /* cheat sheet */
 .cheat{position:absolute;left:88px;right:88px;top:170px;border-collapse:collapse;font-size:16px}
-.cheat td{padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+.cheat td{padding:6px 12px;border-bottom:1px solid var(--line);vertical-align:top}
 .cheat td:first-child{font-weight:600;width:40%}
 .cheat td:nth-child(2){font-family:"JetBrains Mono",monospace;font-size:15px;color:var(--v);width:28%}
 .cheat td:nth-child(3){color:var(--mute)}
@@ -209,6 +232,37 @@ html[data-tx=morph]::view-transition-new(stage){animation:fadeIn .45s .3s both}
   <div class="counter" id="frkc" style="left:800px;top:200px">forks: 5<small>default when the field is 0</small></div>
   <div class="explain" id="frkx" style="top:340px"></div>
   <p class="note">Watch each wave. More forks means fewer waves, but more load on the execution node. Forks apply per task, inside one job.</p>
+</section>
+
+
+<!-- 4b ORDER -->
+<section class="slide" data-tx="push" data-steps="3" data-hook="order" data-name="Forks: task by task, not host by host (press → three times)">
+  <span class="tag">Job template · Forks · execution order</span><h2>Task by task across hosts, not host by host</h2>
+  <div class="mx" id="mxo" style="left:88px;top:190px;width:760px"></div>
+  <div class="counter" id="oc" style="left:880px;top:190px;font-size:44px;width:312px"></div>
+  <div class="explain" id="ox" style="left:880px;top:300px;width:312px"></div>
+  <div class="key2" style="left:88px;top:430px"><span><i style="background:#f2a900"></i>running</span><span><i style="background:var(--t)"></i>done</span></div>
+  <p class="note">Each square is one task on one host. Rows are tasks, columns are hosts.</p>
+</section>
+
+<!-- 4c HOST FAILS -->
+<section class="slide" data-tx="push" data-steps="3" data-hook="hfail" data-name="When a task fails on one host (press → three times)">
+  <span class="tag">Failure scenarios</span><h2>A task fails on one host. Then what?</h2>
+  <div class="mx" id="mxf" style="left:88px;top:190px;width:760px"></div>
+  <div class="abs" id="fc" style="left:880px;top:190px;width:312px;background:#16110f;color:#efe9e3;border-radius:12px;padding:14px 18px;font:500 15px/1.7 'JetBrains Mono',monospace;white-space:pre"></div>
+  <div class="explain" id="fx" style="left:880px;top:300px;width:312px"></div>
+  <div class="status" id="fst" style="left:88px;top:430px"></div>
+  <div class="key2" style="left:88px;top:490px"><span><i style="background:var(--t)"></i>done</span><span><i style="background:var(--v)"></i>failed</span><span><i style="background:#f2a900"></i>failed but ignored</span><span><i style="background:repeating-linear-gradient(45deg,var(--line) 0 4px,transparent 4px 8px);border:1px solid var(--line)"></i>never ran</span></div>
+  <p class="note">Hosts that already ran a task keep that change. Ansible doesn't undo anything by itself.</p>
+</section>
+
+<!-- 4d PARTIAL -->
+<section class="slide" data-tx="push" data-steps="3" data-hook="partial" data-name="Partially applied: how to recover (press → three times)">
+  <span class="tag">Failure scenarios</span><h2>Half the fleet changed. Now what?</h2>
+  <div class="hosts" id="pt" style="left:88px;top:200px;width:640px;grid-template-columns:repeat(5,minmax(0,1fr))"></div>
+  <div class="key2" style="left:88px;top:330px"><span><i style="background:var(--t)"></i>new config</span><span><i style="background:var(--soft);border:1px solid var(--line)"></i>old config</span><span><i style="background:var(--v)"></i>failed</span><span><i style="background:light-dark(#d5e9ee,#163640);border:1px solid var(--t)"></i>already fine, no change</span></div>
+  <div class="abs" id="pc" style="left:88px;top:390px;width:640px;background:#16110f;color:#efe9e3;border-radius:12px;padding:14px 18px;font:500 15px/1.7 'JetBrains Mono',monospace;white-space:pre;min-height:110px"></div>
+  <div class="explain" id="px" style="left:780px;top:200px;width:412px"></div>
 </section>
 
 <!-- 5 TAGS -->
@@ -366,6 +420,8 @@ html[data-tx=morph]::view-transition-new(stage){animation:fadeIn .45s .3s both}
     <tr><th>I want to…</th><th>Use</th><th>Where</th></tr>
     <tr><td>Run on some hosts only</td><td>Limit: web:&amp;prod</td><td>Job template, launch prompt, workflow node</td></tr>
     <tr><td>Do more hosts at once</td><td>Forks</td><td>Job template (0 = Ansible default of 5)</td></tr>
+    <tr><td>Stop everything if any host fails</td><td>any_errors_fatal: true</td><td>Playbook</td></tr>
+    <tr><td>Re-run only the hosts that failed</td><td>Relaunch → on failed hosts</td><td>Job output page</td></tr>
     <tr><td>Run only some tasks</td><td>Job tags / Skip tags</td><td>Job template, tags on tasks in the playbook</td></tr>
     <tr><td>See what would change</td><td>Job type: Check + Show changes</td><td>Job template</td></tr>
     <tr><td>Allow two runs at the same time</td><td>Concurrent jobs</td><td>Job template or workflow template</td></tr>
@@ -412,10 +468,66 @@ const frkH=mk($('frk'),TEN), serH=mk($('ser'),TEN);
 const slcH=mk($('slc'),Array.from({length:12},(_,k)=>'h'+(k+1)));
 document.querySelectorAll('[data-sl]').forEach(b=>{const n=+b.dataset.sl;mk(b,Array.from({length:4},(_,k)=>'h'+(n*4+k+1))).forEach(h=>h.classList.add('on'));});
 
+
+const buildMx=(el,s)=>{const H=10,T=4;let h='<div></div>'+TEN.map(n=>`<div class="hl">${n}</div>`).join('');
+  const tn=['1 · Install','2 · Copy files','3 · Write config','4 · Restart'];
+  for(let t=0;t<T;t++){h+=`<div class="tl">${tn[t]}</div>`;for(let k=0;k<H;k++)h+=`<div class="c" data-t="${t}" data-h="${k}"></div>`;}
+  el.style.gridTemplateColumns='120px repeat(10,minmax(0,1fr))';el.innerHTML=h;s._cells=[...el.querySelectorAll('.c')];};
 const runHosts=(hs,delayOf,color)=>{hs.forEach((h,k)=>{h.classList.remove('run','on','off');h.style.removeProperty('--d2');void h.offsetWidth;const d=delayOf(k);if(d===null){h.classList.add('off');return;}h.style.setProperty('--hd',d+'s');if(color)h.style.setProperty('--d2',color(k));h.classList.add('run');});};
 const wn=(el,state)=>{el.classList.remove('ok','bad','wait','skip','runn');if(state)el.classList.add(state);};
 
 const hooks={
+
+  order(s,n){
+    const T=4,H=10,cells=s._cells;
+    const C=[['','Ten hosts, four tasks. Press → to watch the order.'],
+      ['forks: 5','<b>Default (linear)</b>: task 1 runs on hosts 1–5, then 6–10. Only when <b>every</b> host has finished task 1 does task 2 start.'],
+      ['serial: 1','<b>serial: 1</b> in the playbook: one host gets <b>all</b> its tasks, then the next host. Slowest, safest.'],
+      ['strategy: free','<b>strategy: free</b>: each host moves to its next task as soon as it is done, without waiting for the others. Fast hosts finish early.']][n];
+    $('oc').textContent=C[0];$('ox').innerHTML=C[1];
+    const sp=[.35,.6,.4,.8,.3,.55,.7,.45,.9,.5];
+    cells.forEach(c=>{c.classList.remove('run');void c.offsetWidth;});
+    if(!n)return;
+    cells.forEach(c=>{const t=+c.dataset.t,h=+c.dataset.h;let d;
+      if(n===1)d=t*1.1+Math.floor(h/5)*.55;
+      if(n===2)d=h*.75+t*.18;
+      if(n===3)d=t*sp[h]*1.6;
+      c.style.setProperty('--hd',d+'s');c.classList.add('run');});
+  },
+  hfail(s,n){
+    const cells=s._cells,FH=3,FT=2;
+    const code=['','# defaults','any_errors_fatal: true','- name: Write config\n  ignore_errors: true'][n];
+    const X=['web04 will fail on task 3. Press → for three ways the play can react.',
+      '<b>Default</b>: web04 is dropped from the rest of the play. The other nine hosts carry on and finish.',
+      '<b>any_errors_fatal</b>: one failure stops the play for <b>every</b> host once the current task ends.',
+      '<b>ignore_errors</b> on that task: the failure is noted and web04 continues as if it worked. Use it rarely.'][n];
+    const ST=['','Job status: Failed · 9 ok · 1 failed','Job status: Failed · play stopped at task 3','Job status: Successful · 1 error ignored'][n];
+    $('fc').textContent=code;$('fx').innerHTML=X;const st=$('fst');st.textContent=ST;st.classList.toggle('show',!!n);
+    st.style.background=n===3?'#f2a900':'var(--v)';st.style.color=n===3?'#141414':'#fff';
+    cells.forEach(c=>{c.classList.remove('run','fl','ig','sk');void c.offsetWidth;});
+    if(!n)return;
+    cells.forEach(c=>{const t=+c.dataset.t,h=+c.dataset.h;const d=t*1.1+Math.floor(h/5)*.55;c.style.setProperty('--hd',d+'s');let k='run';
+      if(h===FH&&t===FT)k=n===3?'ig':'fl';
+      else if(n===1&&h===FH&&t>FT)k='sk';
+      else if(n===2&&t>FT)k='sk';
+      c.classList.add(k);});
+  },
+  partial(s,n){
+    const hs=s._hosts;const set=(k,cl,txt)=>{hs[k].className='h '+cl;if(txt)hs[k].textContent=txt;};
+    hs.forEach((h,k)=>{h.className='h';h.textContent='web'+String(k+1).padStart(2,'0');});
+    const base=()=>{[0,1].forEach(k=>set(k,'new'));set(2,'bad');for(let k=3;k<10;k++)set(k,'old');};
+    if(n===0){base();$('pc').textContent='# The run stopped after web01-02 changed\n# and web03 failed. web04-10 never ran.';
+      $('px').innerHTML='A run stopped part-way. Some hosts have the <b>new</b> config, one <b>failed</b>, the rest still have the <b>old</b> one. Press → for three ways out.';return;}
+    if(n===1){base();$('pc').textContent='# fix the cause, then\nRelaunch → On failed hosts   # just web03\nLaunch again                 # the whole fleet';
+      $('px').innerHTML='<b>1. Fix and re-run.</b> If the playbook is <b>idempotent</b>, running it again is safe: hosts that are already right report no change, the rest catch up.';
+      later(900,()=>set(2,'new'));later(1700,()=>{[0,1,2].forEach(k=>set(k,'same'));for(let k=3;k<10;k++)set(k,'new');});return;}
+    if(n===2){for(let k=0;k<10;k++)set(k,'old');$('pc').textContent='serial: [1, "20%", "100%"]\nmax_fail_percentage: 0';
+      $('px').innerHTML='<b>2. Shrink the blast radius.</b> Change one canary host first, then 20%, then the rest, and stop at the first failure. If the canary fails, only <b>one</b> host is affected.';
+      later(700,()=>set(0,'bad'));return;}
+    if(n===3){base();$('pc').textContent='block:   # make the change\nrescue:  # undo it on this host\n# workflow: on failure → Rollback job';
+      $('px').innerHTML='<b>3. Undo on purpose.</b> <code>block</code>/<code>rescue</code> reverts the host that failed. A workflow <b>on failure</b> link runs a rollback job, for example restoring the config backup, on the hosts that already changed.';
+      later(900,()=>set(2,'old'));later(1700,()=>{set(0,'old');set(1,'old');});}
+  },
   limit(s,n){
     const P=[
       ['all',()=>true,'With no limit, the job runs on <b>every host in the inventory</b>.'],
@@ -525,6 +637,8 @@ document.addEventListener('keydown',e=>{
   else if(e.key==='Home') go(0); else if(e.key==='End') go(slides.length-1);
 });
 
+buildMx($('mxo'),$('mxo').closest('.slide'));buildMx($('mxf'),$('mxf').closest('.slide'));
+{const ps=$('pt').closest('.slide');ps._hosts=mk($('pt'),TEN);}
 slides.forEach(s=>{s.dataset.step=0;const h=hooks[s.dataset.hook];if(h)h(s,0);});
 slides[0].classList.add('active');ui();fit();
 }

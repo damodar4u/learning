@@ -81,9 +81,8 @@ html[data-tx=morph]::view-transition-new(stage){animation:fadeIn .45s .3s both}
 .s1 .su1,.s2 .su2,.s3 .su3,.s4 .su4,.s5 .su5,.s6 .su6{opacity:1;transform:none}
 
 /* ---------- hover zoom (uses the separate `scale` property so it never fights animations) ---------- */
-.zoom{transition:scale .25s cubic-bezier(.2,.8,.2,1),box-shadow .25s;cursor:zoom-in}
-.zoom:hover{scale:1.04;box-shadow:0 14px 40px rgb(0 0 0/.16);z-index:6;position:relative}
-.abs.zoom:hover,.ibox.zoom:hover,.out.zoom:hover,.code.zoom:hover{position:absolute}
+.zoom{transition:scale .25s cubic-bezier(.2,.8,.2,1),box-shadow .25s;cursor:zoom-in;transform-origin:center}
+.zoom:hover{scale:1.03;box-shadow:0 14px 40px rgb(0 0 0/.16);z-index:6}
 /* ---------- spotlight ---------- */
 .spot-on .ln:not(.fl){opacity:.4}
 .ln{display:block;padding:0 10px 0 2.2em;text-indent:-1.6em;margin:0 -10px;border-radius:5px;white-space:pre-wrap;overflow-wrap:anywhere;transition:opacity .3s,background .3s,box-shadow .3s}

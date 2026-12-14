@@ -1,0 +1,605 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ansible Collections, a Story</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600&family=Sofia+Sans+Condensed:wght@800&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a story: one failed 2 a.m. patch job on op-uat1, solved chapter by chapter
+   IDEA: a collection is a toolbox that has to be ordered, delivered and unpacked before the job can use it
+   PICTURE: the toolbox opening, the shopping list travelling to the hub, layers of an EE, two copies competing
+   COLOUR and TYPE: amber = what the narrator is on, red = failure, teal/blue = platform pieces; Sofia Sans Condensed + Instrument Sans
+   LAYOUT: fixed 16:9 stage, toolbar with arrows, go-to box and a transition picker */
+
+
+:root{color-scheme:light dark;--bg:light-dark(#fff,#120d0b);--ink:light-dark(#141414,#f3eee9);--mute:light-dark(#6b6b6b,#a59c94);--line:light-dark(#e3dfdb,#2f2622);--soft:light-dark(#f6f3f0,#1c1512);--v:#e5251b;--t:#1d6f86;--k:light-dark(#141414,#efe9e3);--kk:light-dark(#fff,#141414);--g:light-dark(#8b8580,#7d746d);--ok:#1f8a4c;--page:light-dark(#ebe8e5,#070504)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0;margin:0}
+html,body{height:100%}
+body{background:var(--page);color:var(--ink);font:17px/1.5 "Instrument Sans",system-ui,sans-serif;overflow:hidden}
+h1,h2,.big{font-family:"Sofia Sans Condensed",system-ui,sans-serif;font-weight:800;line-height:1.05;text-wrap:balance}
+h1{font-size:92px}h2{font-size:52px}
+code,.mono{font-family:"JetBrains Mono",ui-monospace,monospace}
+#view{position:fixed;inset:0 0 64px;display:grid;place-items:center}
+#stage{width:1280px;height:720px;position:relative;background:var(--bg);border-radius:12px;overflow:hidden;box-shadow:0 12px 50px rgb(0 0 0/.18);view-transition-name:stage;flex:none}
+.slide{position:absolute;inset:0;padding:64px 88px;display:none}
+.slide.active{display:block}
+.tag{display:inline-block;font-size:15px;font-weight:600;color:var(--v);margin-bottom:10px}
+.lead{font-size:21px;color:var(--mute);max-width:32em;margin-top:14px}
+.abs{position:absolute}
+.cap{position:absolute;left:88px;bottom:40px;color:var(--mute);font-size:18px;max-width:54em}
+.cap b{color:var(--ink)}
+
+#bar{position:fixed;left:0;right:0;bottom:0;height:64px;display:flex;align-items:center;gap:12px;padding:0 20px;background:var(--bg);border-top:1px solid var(--line)}
+#prog{position:absolute;left:0;top:-1px;height:3px;background:var(--v);transition:width .4s}
+button{font:600 15px "Instrument Sans",sans-serif;min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+button:focus-visible{outline:3px solid var(--v);outline-offset:2px}
+#count{font-variant-numeric:tabular-nums;color:var(--mute);min-width:60px;text-align:center}
+#name{flex:1;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#hint{font-size:14px;color:var(--mute)}
+@media(max-width:600px){#name,#hint{display:none}}
+
+/* slide transitions */
+::view-transition-old(root),::view-transition-new(root){animation:none}
+::view-transition-group(*){animation-duration:.9s;animation-timing-function:cubic-bezier(.2,.8,.2,1)}
+::view-transition-image-pair(stage){overflow:hidden;border-radius:12px}
+::view-transition-old(stage),::view-transition-new(stage){animation-duration:.7s;animation-timing-function:cubic-bezier(.2,.8,.2,1);animation-fill-mode:both}
+html[data-tx=fade]::view-transition-old(stage){animation-name:fadeOut}
+html[data-tx=fade]::view-transition-new(stage){animation-name:fadeIn}
+html[data-tx=push]::view-transition-old(stage){animation-name:outL}
+html[data-tx=push]::view-transition-new(stage){animation-name:inR}
+html[data-tx=push][data-dir=back]::view-transition-old(stage){animation-name:outR}
+html[data-tx=push][data-dir=back]::view-transition-new(stage){animation-name:inL}
+html[data-tx=zoom]::view-transition-old(stage){animation-name:zoomOut}
+html[data-tx=zoom]::view-transition-new(stage){animation-name:zoomIn}
+html[data-tx=wipe]::view-transition-old(stage){animation:none}
+html[data-tx=wipe]::view-transition-new(stage){animation:wipeIn .8s cubic-bezier(.7,0,.3,1) both}
+html[data-tx=morph]::view-transition-old(stage){animation:fadeOut .3s both}
+html[data-tx=morph]::view-transition-new(stage){animation:fadeIn .45s .3s both}
+@keyframes fadeOut{to{opacity:0}}@keyframes fadeIn{from{opacity:0}}
+@keyframes outL{to{transform:translateX(-100%)}}@keyframes inR{from{transform:translateX(100%)}}
+@keyframes outR{to{transform:translateX(100%)}}@keyframes inL{from{transform:translateX(-100%)}}
+@keyframes zoomOut{to{opacity:0;transform:scale(1.3)}}@keyframes zoomIn{from{opacity:0;transform:scale(.7)}}
+@keyframes wipeIn{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}
+
+/* entrance effects */
+.play [data-fx]{animation-duration:.8s;animation-fill-mode:both;animation-delay:var(--d,0s);animation-timing-function:cubic-bezier(.2,.8,.2,1)}
+.play [data-fx=up]{animation-name:upIn}
+.play [data-fx=pop]{animation-name:popIn}
+.play [data-fx=left]{animation-name:leftIn}
+.play [data-fx=drop]{animation-name:dropIn;animation-timing-function:cubic-bezier(.3,1.4,.5,1)}
+@keyframes upIn{from{transform:translateY(36px);opacity:0}}
+@keyframes leftIn{from{transform:translateX(-60px);opacity:0}}
+@keyframes popIn{0%{transform:scale(0);opacity:0}70%{transform:scale(1.08);opacity:1}100%{transform:scale(1)}}
+@keyframes dropIn{from{transform:translateY(-300px);opacity:0}}
+@keyframes shake1{0%,100%{transform:none}20%,60%{transform:translateX(-8px)}40%,80%{transform:translateX(8px)}}
+@keyframes show{to{opacity:1}}
+
+/* step reveals (s1..s8 are added to the slide as you press →) */
+.su{opacity:0;transform:translateY(24px);transition:opacity .5s,transform .6s cubic-bezier(.2,.8,.2,1)}
+.s1 .su1,.s2 .su2,.s3 .su3,.s4 .su4,.s5 .su5,.s6 .su6{opacity:1;transform:none}
+
+/* ---------- hover zoom (uses the separate `scale` property so it never fights animations) ---------- */
+.zoom{transition:scale .25s cubic-bezier(.2,.8,.2,1),box-shadow .25s;cursor:zoom-in}
+.zoom:hover{scale:1.04;box-shadow:0 14px 40px rgb(0 0 0/.16);z-index:6;position:relative}
+.abs.zoom:hover,.ibox.zoom:hover,.out.zoom:hover,.code.zoom:hover{position:absolute}
+/* ---------- spotlight ---------- */
+.spot-on .ln:not(.fl){opacity:.4}
+.ln{display:block;padding:0 10px 0 2.2em;text-indent:-1.6em;margin:0 -10px;border-radius:5px;white-space:pre-wrap;overflow-wrap:anywhere;transition:opacity .3s,background .3s,box-shadow .3s}
+.ln.fl{background:rgb(242 169 0/.22);box-shadow:inset 4px 0 0 #f2a900}
+.ring{outline:3px solid #f2a900;outline-offset:4px;border-radius:12px;transition:outline-color .3s}
+/* ---------- the three input inventories ---------- */
+.ibox{position:absolute;left:88px;width:330px;border-radius:14px;border:2px solid var(--line);background:var(--bg);padding:10px 12px;transition:opacity .35s,border-color .35s}
+.ibox h4{font:600 14px "Instrument Sans",sans-serif;display:flex;justify-content:space-between;margin-bottom:8px}
+.ibox h4 span{color:var(--mute);font-weight:400}
+.ibox.off{opacity:.28}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.hc{position:relative;font:500 13px "JetBrains Mono",monospace;padding:5px 9px;border-radius:7px;border:1.5px solid var(--line);background:var(--soft);transition:scale .2s,background .3s,border-color .3s,color .3s,opacity .3s;cursor:help}
+.hc:hover{scale:1.25;z-index:20}
+.hc:hover::after{content:attr(data-tip);position:absolute;left:50%;top:calc(100% + 8px);transform:translateX(-50%);white-space:pre;background:#16110f;color:#efe9e3;font:500 11px/1.5 "JetBrains Mono",monospace;padding:8px 10px;border-radius:8px;z-index:30;box-shadow:0 8px 24px rgb(0 0 0/.3)}
+.hc.hit{background:#f2a900;border-color:#c98a00;color:#141414}
+.hc.dim{opacity:.3}
+.i0 .hc{border-left:4px solid #2f6fd6}.i1 .hc{border-left:4px solid var(--t)}.i2 .hc{border-left:4px solid var(--g)}
+/* ---------- code + limit ---------- */
+.code{position:absolute;left:446px;top:186px;width:370px;background:#16110f;color:#efe9e3;border-radius:14px;padding:16px 20px;font:500 14px/1.85 "JetBrains Mono",monospace;overflow:hidden}
+.code .cap2{display:block;color:#8b8580;font-size:12px;margin-bottom:6px}
+.limit{position:absolute;left:446px;width:370px;display:flex;align-items:center;gap:10px;font:500 15px "JetBrains Mono",monospace}
+.limit label{font:600 14px "Instrument Sans",sans-serif;color:var(--mute)}
+.limit div{flex:1;padding:8px 12px;border:2px solid var(--k);border-radius:9px;background:var(--bg);min-height:40px;transition:background .3s}
+.limit.fl div{background:rgb(242 169 0/.22);border-color:#f2a900}
+.err{position:absolute;left:446px;width:370px;padding:10px 14px;border-radius:10px;background:var(--v);color:#fff;font:500 13px "JetBrains Mono",monospace;animation:shake1 .5s 2}
+/* ---------- output constructed inventory ---------- */
+.out{position:absolute;left:844px;top:180px;width:348px;min-height:420px;border:3px solid var(--k);border-radius:16px;padding:12px 14px;background:var(--bg)}
+.out>h4{font:800 22px "Sofia Sans Condensed",sans-serif;margin-bottom:8px}
+.grp{margin-bottom:9px;animation:popIn .45s both}
+.grp b{display:block;font:600 13px "JetBrains Mono",monospace;color:var(--v);margin-bottom:4px}
+.grp b span{color:var(--mute);font-weight:400}
+.grp .hc{font-size:12px;padding:3px 7px}
+.vrow{display:grid;grid-template-columns:96px minmax(0,1fr);gap:8px;font:500 12.5px "JetBrains Mono",monospace;padding:4px 0;border-bottom:1px dashed var(--line);animation:upIn .4s both}
+.vrow span{color:var(--t)}
+.empty{color:var(--mute);font-size:15px;padding:18px 4px}
+.note{position:absolute;left:88px;right:88px;bottom:24px;font-size:17px;color:var(--mute)}
+.note b{color:var(--ink)}
+.arrowflow{position:absolute;top:378px;font:800 34px "Sofia Sans Condensed",sans-serif;color:#f2a900}
+/* ---------- misc slides ---------- */
+.formf{position:absolute;left:88px;top:170px;width:560px;border:2px solid var(--line);border-radius:16px;padding:18px 22px}
+.ff{padding:6px 12px;border-radius:10px;margin-bottom:4px;transition:opacity .3s,background .3s}
+.ff b{display:block;font-size:17px}
+.ff span{font-size:14px;color:var(--mute)}
+.ff div{margin-top:3px;border:2px solid var(--line);border-radius:8px;padding:6px 10px;font:500 14px "JetBrains Mono",monospace;background:var(--bg)}
+.spot-on .ff:not(.fl){opacity:.35}
+.ff.fl{background:rgb(242 169 0/.16);box-shadow:inset 4px 0 0 #f2a900}
+.side{position:absolute;left:700px;top:200px;width:492px;font-size:19px;color:var(--mute)}
+.side b{color:var(--ink)}
+.side p{transition:opacity .3s}
+.tbl{position:absolute;left:88px;top:186px;width:1104px;border-collapse:collapse;font-size:16px}
+.tbl th{text-align:left;font-size:13px;color:var(--mute);padding:8px 12px;border-bottom:2px solid var(--k)}
+.tbl td{padding:9px 12px;border-bottom:1px solid var(--line);font-family:"JetBrains Mono",monospace;font-size:15px}
+.tbl tr{transition:background .2s,scale .2s}
+.tbl tbody tr:hover,.tbl tr.sel{background:rgb(242 169 0/.2)}
+.flow{position:absolute;top:250px;width:250px;height:150px;border-radius:16px;border:2px solid var(--line);padding:16px 18px;transition:opacity .35s,border-color .35s,background .35s}
+.flow b{display:block;font:800 24px "Sofia Sans Condensed",sans-serif}
+.flow span{font-size:14px;color:var(--mute)}
+.spot-on .flow:not(.fl){opacity:.35}
+.flow.fl{border-color:#f2a900;background:rgb(242 169 0/.1)}
+.vs2{position:absolute;top:190px;width:530px;border-radius:16px;border:2px solid var(--line);padding:20px 24px}
+.vs2 h3{font:800 30px "Sofia Sans Condensed",sans-serif}
+.vs2 li{margin:8px 0 0 18px;font-size:16px}
+.cheat{position:absolute;left:88px;width:1104px;top:170px;border-collapse:collapse;font-size:15.5px}
+.cheat td{padding:6px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+.cheat td:first-child{font-weight:600;width:34%}
+.cheat td:nth-child(2){font-family:"JetBrains Mono",monospace;font-size:14px;color:var(--v)}
+.cheat th{text-align:left;font-size:13px;color:var(--mute);padding:6px 12px;border-bottom:2px solid var(--k)}
+.cheat tr:hover td{background:rgb(242 169 0/.14)}
+/* ---------- toolbar page jump ---------- */
+#jump{display:flex;align-items:center;gap:6px;font-size:14px;color:var(--mute)}
+#jump input{width:64px;min-height:44px;font:600 16px "Instrument Sans",sans-serif;text-align:center;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+#jump input:focus-visible{outline:3px solid var(--v);outline-offset:2px}
+#hint{display:none}
+@media (prefers-reduced-motion:reduce){.zoom:hover,.hc:hover{scale:1}}
+.failbox{position:absolute;left:88px;top:500px;width:1104px;display:grid;grid-template-columns:1fr 1fr;gap:16px;opacity:0;transform:translateY(20px);transition:opacity .4s,transform .5s;pointer-events:none}
+.failbox.show{opacity:1;transform:none;pointer-events:auto}
+.failbox>div{border-radius:12px;padding:12px 16px;font-size:15px}
+.failbox>div:first-child{background:light-dark(#fdecea,#2a1210);border-left:5px solid var(--v)}
+.failbox>div:last-child{background:light-dark(#e9f6ee,#11291b);border-left:5px solid #2e9d5b}
+.failbox>div>b{display:block;font-size:16px;margin-bottom:2px}
+.failbox p{color:var(--ink);line-height:1.45}
+.slide:has(.failbox.show) .key3{display:none}
+/* ---------- EDA visuals ---------- */
+.node{position:absolute;width:190px;height:118px;border-radius:14px;border:2px solid var(--line);background:var(--bg);padding:12px 14px;transition:opacity .35s,border-color .35s,background .35s,box-shadow .35s}
+.node b{display:block;font:800 22px/1.05 "Sofia Sans Condensed",sans-serif}
+.node span{display:block;font-size:13px;color:var(--mute);margin-top:4px;line-height:1.3}
+.node em{position:absolute;left:14px;top:-11px;font:600 11px "Instrument Sans",sans-serif;font-style:normal;background:var(--k);color:var(--kk);padding:2px 8px;border-radius:10px}
+.node.dd em{background:#632ca6;color:#fff}.node.aap em{background:var(--v);color:#fff}.node.tgt em{background:var(--t);color:#fff}
+.wire{position:absolute;height:3px;background:var(--line);top:0}
+.pkt{position:absolute;width:132px;padding:6px 10px;border-radius:9px;background:#f2a900;color:#141414;font:600 12.5px "JetBrains Mono",monospace;text-align:center;box-shadow:0 6px 18px rgb(242 169 0/.45);transition:left .8s cubic-bezier(.6,0,.3,1),top .8s cubic-bezier(.6,0,.3,1),opacity .4s,background .3s;z-index:5}
+.pkt.bad{background:var(--v);color:#fff;box-shadow:0 6px 18px rgb(229 37 27/.45)}
+.spot-on [data-on]:not(.fl){opacity:.32}
+[data-on].fl.node{border-color:#f2a900;background:rgb(242 169 0/.1);box-shadow:0 0 0 4px rgb(242 169 0/.18)}
+.step-note{position:absolute;left:88px;width:1104px;font-size:18px;color:var(--mute)}
+.step-note b{color:var(--ink)}
+.sn{display:none}
+.json2{position:absolute;background:#16110f;color:#efe9e3;border-radius:14px;padding:14px 18px;font:500 13.5px/1.75 "JetBrains Mono",monospace;white-space:pre-wrap}
+.json2 .k{color:#7fc8d9}.json2 .s{color:#8fd19e}.json2 .c{color:#8b8580}
+.json2 .ln{display:block;margin:0 -10px;padding:0 10px;text-indent:0;border-radius:5px;transition:opacity .3s,background .3s,box-shadow .3s}
+.json2.spot-on .ln:not(.fl){opacity:.4}
+.evts{position:absolute;display:grid;gap:8px}
+.ev{display:grid;grid-template-columns:110px 92px minmax(0,1fr);gap:10px;align-items:center;padding:8px 12px;border-radius:10px;border:2px solid var(--line);font:500 13px "JetBrains Mono",monospace;transition:opacity .3s,border-color .3s,background .3s;cursor:help}
+.ev:hover{scale:1.03}
+.ev .t{font-weight:600}
+.ev.fl{border-color:#f2a900;background:rgb(242 169 0/.14)}
+.evts.spot-on .ev:not(.fl){opacity:.35}
+.fires{position:absolute;font:600 14px "Instrument Sans",sans-serif;color:var(--mute)}
+.tl2{position:absolute;left:88px;top:220px;width:1104px;height:150px}
+.tl2 .axis{position:absolute;left:0;right:0;top:60px;height:3px;background:var(--line)}
+.al{position:absolute;top:44px;width:30px;height:34px;border-radius:7px;background:#632ca6;color:#fff;display:grid;place-items:center;font:600 11px "JetBrains Mono",monospace}
+.play .al{animation:popIn .35s var(--d) both}
+.jobs{position:absolute;left:88px;top:330px;width:1104px;display:flex;gap:8px;flex-wrap:wrap}
+.j{width:76px;height:42px;border-radius:8px;background:var(--t);color:#fff;display:grid;place-items:center;font:600 12px "Instrument Sans",sans-serif;opacity:0;transform:translateY(16px);transition:opacity .3s,transform .4s,background .3s}
+.s1 .j{opacity:1;transform:none}
+.s2 .j:not(:first-child){opacity:.12;background:var(--g)}
+.cols3{position:absolute;left:88px;top:190px;width:1104px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.box3{border:2px solid var(--line);border-radius:14px;padding:16px 18px;transition:opacity .35s,border-color .35s,background .35s}
+.box3>b{display:block;font:800 24px "Sofia Sans Condensed",sans-serif}
+.box3 span{font-size:14.5px;color:var(--mute)}
+.box3>code{display:block;font-size:13px;color:var(--v);margin-top:6px;white-space:pre-wrap}
+.spot-on .box3:not(.fl){opacity:.35}
+.box3.fl{border-color:#f2a900;background:rgb(242 169 0/.1)}
+.ba{position:absolute;top:190px;width:530px;border-radius:16px;border:2px solid var(--line);padding:18px 22px}
+.ba h3{font:800 28px "Sofia Sans Condensed",sans-serif}
+.ba ol{margin:10px 0 0 20px;font-size:16px;line-height:1.7}
+.ba .tm{font:800 40px "Sofia Sans Condensed",sans-serif;margin-top:8px}
+/* ================= SLIDE TRANSITIONS v2 ================= */
+@property --p{syntax:"<number>";inherits:false;initial-value:0}
+::view-transition-old(stage),::view-transition-new(stage){animation-duration:.9s;animation-fill-mode:both}
+/* cover / uncover */
+html[data-tx=cover]::view-transition-old(stage){animation:none}
+html[data-tx=cover]::view-transition-new(stage){animation:inR .8s cubic-bezier(.2,.8,.2,1) both}
+html[data-tx=cover][data-dir=back]::view-transition-new(stage){animation-name:inL}
+html[data-tx=uncover]::view-transition-old(stage){animation:outL .8s cubic-bezier(.6,0,.4,1) both;z-index:2}
+html[data-tx=uncover][data-dir=back]::view-transition-old(stage){animation-name:outR}
+html[data-tx=uncover]::view-transition-new(stage){animation:none}
+/* split */
+html[data-tx=splitv]::view-transition-old(stage){animation:none}
+html[data-tx=splitv]::view-transition-new(stage){animation:splitV .8s cubic-bezier(.6,0,.3,1) both}
+html[data-tx=splith]::view-transition-old(stage){animation:none}
+html[data-tx=splith]::view-transition-new(stage){animation:splitH .8s cubic-bezier(.6,0,.3,1) both}
+@keyframes splitV{from{clip-path:inset(0 50% 0 50%)}to{clip-path:inset(0 0 0 0)}}
+@keyframes splitH{from{clip-path:inset(50% 0 50% 0)}to{clip-path:inset(0 0 0 0)}}
+/* shapes */
+html[data-tx=circle]::view-transition-old(stage),html[data-tx=diamond]::view-transition-old(stage){animation:none}
+html[data-tx=circle]::view-transition-new(stage){animation:circ .9s cubic-bezier(.6,0,.3,1) both}
+html[data-tx=diamond]::view-transition-new(stage){animation:diam .9s cubic-bezier(.6,0,.3,1) both}
+@keyframes circ{from{clip-path:circle(0% at 50% 50%)}to{clip-path:circle(75% at 50% 50%)}}
+@keyframes diam{from{clip-path:polygon(50% 50%,50% 50%,50% 50%,50% 50%)}to{clip-path:polygon(50% -60%,160% 50%,50% 160%,-60% 50%)}}
+/* cube */
+html[data-tx=cube]::view-transition-image-pair(stage){overflow:visible}
+html[data-tx=cube]::view-transition-old(stage){animation:cubeOut 1s cubic-bezier(.6,0,.3,1) both;transform-origin:100% 50%}
+html[data-tx=cube]::view-transition-new(stage){animation:cubeIn 1s cubic-bezier(.6,0,.3,1) both;transform-origin:0% 50%}
+html[data-tx=cube][data-dir=back]::view-transition-old(stage){animation-name:cubeOutB;transform-origin:0% 50%}
+html[data-tx=cube][data-dir=back]::view-transition-new(stage){animation-name:cubeInB;transform-origin:100% 50%}
+@keyframes cubeOut{to{transform:perspective(1800px) translateX(-100%) rotateY(-90deg);filter:brightness(.6)}}
+@keyframes cubeIn{from{transform:perspective(1800px) translateX(100%) rotateY(90deg);filter:brightness(.6)}}
+@keyframes cubeOutB{to{transform:perspective(1800px) translateX(100%) rotateY(90deg);filter:brightness(.6)}}
+@keyframes cubeInB{from{transform:perspective(1800px) translateX(-100%) rotateY(-90deg);filter:brightness(.6)}}
+/* blinds + checkerboard (animated registered property --p drives the mask) */
+html[data-tx=blinds]::view-transition-old(stage),html[data-tx=checker]::view-transition-old(stage){animation:none}
+html[data-tx=blinds]::view-transition-new(stage){animation:pAnim .9s cubic-bezier(.5,0,.3,1) both;
+  -webkit-mask:linear-gradient(#000 calc(var(--p)*100%),transparent 0) 0 0/100% 80px repeat;mask:linear-gradient(#000 calc(var(--p)*100%),transparent 0) 0 0/100% 80px repeat}
+html[data-tx=checker]::view-transition-new(stage){animation:pAnim 1.1s linear both;
+  --w1:calc(clamp(0,var(--p)*2,1)*80px);--w2:calc(clamp(0,var(--p)*2 - 1,1)*80px);
+  mask:conic-gradient(at var(--w1) 50%,transparent 75%,#000 0) 0 0/160px 160px,
+       conic-gradient(at var(--w1) 50%,transparent 50%,#000 0 75%,transparent 0) 80px 0/160px 160px,
+       conic-gradient(at var(--w2) 50%,transparent 75%,#000 0) 80px 0/160px 160px,
+       conic-gradient(at var(--w2) 50%,transparent 50%,#000 0 75%,transparent 0) 0 0/160px 160px}
+@keyframes pAnim{from{--p:0}to{--p:1}}
+/* blur dissolve */
+html[data-tx=blur]::view-transition-old(stage){animation:blurOut .9s ease both}
+html[data-tx=blur]::view-transition-new(stage){animation:blurIn .9s ease both}
+@keyframes blurOut{to{filter:blur(26px);opacity:0}}
+@keyframes blurIn{from{filter:blur(26px);opacity:0}}
+
+/* ================= BUILDS (enter / exit / path) ================= */
+[data-in]{opacity:0}
+[data-in].in{opacity:1}
+[data-in=left].in{animation:flyL .7s cubic-bezier(.2,.8,.2,1) both}
+[data-in=right].in{animation:flyR .7s cubic-bezier(.2,.8,.2,1) both}
+[data-in=bottom].in{animation:flyB .7s cubic-bezier(.2,.8,.2,1) both}
+[data-in=pop].in{animation:popIn .55s cubic-bezier(.3,1.5,.5,1) both}
+[data-in=bounce].in{animation:bounceIn .9s ease-out both}
+[data-in=shake].in{animation:upIn .4s both,shake1 .55s .45s 2}
+@keyframes flyL{from{transform:translateX(-140%);opacity:0}}
+@keyframes flyR{from{transform:translateX(140%);opacity:0}}
+@keyframes flyB{from{transform:translateY(120%);opacity:0}}
+@keyframes bounceIn{0%{transform:translateY(-260px);opacity:0}55%{transform:translateY(18px);opacity:1}75%{transform:translateY(-8px)}100%{transform:none}}
+[data-out].out{animation:var(--outA) .7s cubic-bezier(.6,0,.4,1) forwards}
+[data-out=left]{--outA:outLeft}[data-out=right]{--outA:outRight}[data-out=down]{--outA:outDown}[data-out=shrink]{--outA:outShrink}
+@keyframes outLeft{to{transform:translateX(-160%);opacity:0}}
+@keyframes outRight{to{transform:translateX(160%);opacity:0}}
+@keyframes outDown{to{transform:translateY(160%) rotate(8deg);opacity:0}}
+@keyframes outShrink{to{transform:scale(0);opacity:0}}
+
+
+#txsel{min-height:44px;font:600 15px "Instrument Sans",sans-serif;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);padding:0 10px}
+/* ---------- collections visuals ---------- */
+.boxc{position:absolute;border-radius:18px;border:3px solid var(--k);background:var(--bg);padding:14px 16px;transition:all .7s cubic-bezier(.2,.8,.2,1)}
+.boxc h4{font:600 16px "JetBrains Mono",monospace;margin-bottom:10px}
+.parts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.part{border-radius:12px;padding:10px 12px;color:#fff;font-size:14px;transition:opacity .35s,box-shadow .35s}
+.part b{display:block;font:800 22px "Sofia Sans Condensed",sans-serif}
+.part.fl{box-shadow:0 0 0 4px #f2a900}
+.spot-on .part:not(.fl){opacity:.35}
+.err2{position:absolute;background:#16110f;color:#ff8a80;border-radius:14px;padding:16px 20px;font:500 15px/1.7 "JetBrains Mono",monospace;white-space:pre-wrap;box-shadow:0 0 0 3px var(--v)}
+.play .err2.sh{animation:upIn .5s both,shake1 .5s .6s 2}
+.fq{position:absolute;left:88px;top:210px;width:1104px;display:flex;align-items:flex-start;gap:4px;font:600 40px "JetBrains Mono",monospace}
+.fq span[data-l]::after{content:attr(data-l);display:block;margin-top:10px;font:400 15px "Instrument Sans",sans-serif;color:var(--mute);text-align:center}
+.fq span{padding:8px 14px;border-radius:12px;transition:background .3s,opacity .3s}
+.fq .dot{padding:0;color:var(--mute)}
+.fq span.fl{background:rgb(242 169 0/.25)}
+.fq.spot-on span:not(.fl):not(.dot){opacity:.35}
+.lbl{position:absolute;font-size:15px;color:var(--mute);text-align:center}
+.src{position:absolute;top:200px;width:252px;height:300px;border-radius:16px;border:2px solid var(--line);padding:16px 18px;transition:opacity .35s,border-color .35s,background .35s}
+.src b{display:block;font:800 25px "Sofia Sans Condensed",sans-serif}
+.src span{display:block;font-size:14.5px;color:var(--mute);margin-top:6px}
+.src em{display:inline-block;margin-top:10px;font:normal 600 12px "Instrument Sans",sans-serif;padding:3px 9px;border-radius:10px;color:#fff}
+.spot-on .src:not(.fl){opacity:.32}
+.src.fl{border-color:#f2a900;background:rgb(242 169 0/.08)}
+.layer{position:absolute;width:420px;height:58px;border-radius:10px;display:flex;align-items:center;justify-content:space-between;padding:0 18px;color:#fff;font:600 17px "Instrument Sans",sans-serif;box-shadow:inset 0 -5px 0 rgb(0 0 0/.15)}
+.layer small{font-weight:400;opacity:.85;font-size:13px}
+.vs{position:absolute;top:200px;width:300px;border-radius:14px;padding:14px 16px;border:2px solid var(--line)}
+.vs b{display:block;font:500 15px "JetBrains Mono",monospace}
+.win{position:absolute;padding:8px 16px;border-radius:10px;background:#2e9d5b;color:#fff;font-weight:600;font-size:16px}
+.tree{position:absolute;background:#16110f;color:#efe9e3;border-radius:14px;padding:16px 20px;font:500 14px/1.7 "JetBrains Mono",monospace;white-space:pre}
+.tree .ln{display:block;margin:0 -10px;padding:0 10px;border-radius:5px;transition:opacity .3s,background .3s,box-shadow .3s;text-indent:0}
+.tree.spot-on .ln:not(.fl){opacity:.4}
+.tree .ln.fl{background:rgb(242 169 0/.22);box-shadow:inset 4px 0 0 #f2a900}
+.pathbar{position:absolute;left:88px;width:700px;height:60px;border-radius:12px;border:2px solid var(--line);display:flex;align-items:center;gap:14px;padding:0 16px;font:500 15px "JetBrains Mono",monospace;transition:opacity .3s,border-color .3s,background .3s}
+.pathbar i{font-style:normal;font:800 22px "Sofia Sans Condensed",sans-serif;width:30px;color:var(--mute)}
+.pathbar.fl{border-color:#f2a900;background:rgb(242 169 0/.1)}
+.spot-on .pathbar:not(.fl){opacity:.35}
+.semver{position:absolute;left:88px;top:210px;display:flex;gap:4px;font:800 120px/1 "Sofia Sans Condensed",sans-serif}
+.semver span{padding:4px 18px;border-radius:14px;transition:background .3s,opacity .3s}
+.semver span.fl{background:rgb(242 169 0/.25)}
+.semver.spot-on span:not(.fl):not(.d){opacity:.3}
+.semver .d{color:var(--mute)}
+</style>
+</head>
+<body>
+<div id="view"><div id="stage">
+
+<!-- 1 TITLE -->
+<section class="slide play" data-tx="fade" data-name="Title">
+  <div class="abs" style="left:88px;top:130px;width:640px">
+    <span class="tag" data-fx="up">Ansible collections · a story</span>
+    <h1 data-fx="up" style="--d:.1s;font-size:76px">The night the patch job couldn't find its tools</h1>
+    <p class="lead" data-fx="up" style="--d:.25s">Follow one failed job to understand what collections are, where they come from, how AAP installs them, and how to stop it happening again.</p>
+  </div>
+  <div class="boxc zoom" data-fx="drop" style="left:800px;top:210px;width:390px;--d:.4s"><h4>azure.azcollection</h4>
+    <div class="parts"><div class="part" style="background:#2f6fd6"><b>modules</b>azure_rm_*</div><div class="part" style="background:var(--t)"><b>plugins</b>inventory, lookup</div><div class="part" style="background:var(--v)"><b>roles</b>reusable</div><div class="part" style="background:var(--g)"><b>docs</b>+ tests</div></div></div>
+</section>
+
+<!-- 2 THE FAILURE -->
+<section class="slide" data-tx="cover" data-steps="2" data-name="Chapter 1: the job fails (press → twice)">
+  <span class="tag">Chapter 1 · 2 a.m.</span><h2>The patch job fails before it starts</h2>
+  <div class="err2 sh zoom" style="left:88px;top:190px;width:700px">TASK [Open maintenance rule on the Azure NSG]
+ERROR! couldn't resolve module/action
+'azure.azcollection.azure_rm_securityrule'.
+This often indicates a misspelling, missing
+collection, or incorrect module path.</div>
+  <div class="side" style="left:830px;top:190px;width:362px"><span class="sn" data-sn="0">Monthly patching for op-uat1 is scheduled. The job starts, then stops on the very first Azure task.</span><span class="sn" data-sn="1">Ansible itself is fine. What it can't find is the <b>tool</b>: a module called <code>azure_rm_securityrule</code>.</span><span class="sn" data-sn="2">That module isn't part of Ansible. It lives in a separate package called a <b>collection</b>. Nobody told this job where to get it. Let's find out what that means.</span></div>
+</section>
+
+<!-- 3 WHAT IS A COLLECTION -->
+<section class="slide" data-tx="circle" data-steps="4" data-name="Chapter 2: what is a collection (press → four times)">
+  <span class="tag">Chapter 2 · Opening the box</span><h2>A collection is a toolbox you install</h2>
+  <div class="boxc zoom spot" style="left:88px;top:190px;width:600px"><h4>azure.azcollection  (version 3.x)</h4>
+    <div class="parts">
+      <div class="part" data-on="1" style="background:#2f6fd6"><b>Modules</b>azure_rm_virtualmachine, azure_rm_securityrule… the actions tasks call</div>
+      <div class="part" data-on="2" style="background:var(--t)"><b>Plugins</b>inventory (azure_rm), lookups, filters, connection</div>
+      <div class="part" data-on="3" style="background:var(--v)"><b>Roles</b>ready-made task bundles you can include</div>
+      <div class="part" data-on="4" style="background:var(--g)"><b>Docs, tests, metadata</b>galaxy.yml / MANIFEST, version, dependencies</div>
+    </div></div>
+  <div class="side" style="left:730px;top:190px;width:462px"><span class="sn" data-sn="0">Think of a collection as a <b>toolbox</b> made by one team for one job: Azure, Windows, Cisco, Datadog… Ansible core ships only a small set of built-in tools.</span><span class="sn" data-sn="1"><b>Modules</b> do the work. Each task in a playbook calls one module.</span><span class="sn" data-sn="2"><b>Plugins</b> extend Ansible itself, like the Azure dynamic inventory that lists your VMs.</span><span class="sn" data-sn="3"><b>Roles</b> package whole procedures you can reuse.</span><span class="sn" data-sn="4">Everything is versioned together. You install, upgrade and pin the <b>whole box</b>, not single modules.</span></div>
+</section>
+
+<!-- 4 FQCN -->
+<section class="slide" data-tx="push" data-steps="4" data-name="Chapter 3: the full name (press → four times)">
+  <span class="tag">Chapter 3 · Names</span><h2>Every tool has a full address</h2>
+  <div class="fq spot"><span data-on="1" data-l="namespace · the publisher">azure</span><span class="dot">.</span><span data-on="2" data-l="collection · the toolbox">azcollection</span><span class="dot">.</span><span data-on="3" data-l="module · the tool">azure_rm_securityrule</span></div>
+  <div class="json2 zoom" style="left:88px;top:410px;width:560px;background:#16110f;color:#efe9e3;border-radius:14px;padding:14px 18px;position:absolute;font:500 14.5px/1.8 'JetBrains Mono',monospace;white-space:pre">- name: Open maintenance rule
+  azure.azcollection.azure_rm_securityrule:
+    resource_group: rg-nonprod
+    …
+- name: Install patches
+  ansible.builtin.dnf: { name: "*", state: latest }</div>
+  <div class="side" style="left:690px;top:410px;width:502px;font-size:18px"><span class="sn" data-sn="0">The error message used a long name. That's the <b>fully qualified collection name</b>, or FQCN.</span><span class="sn" data-sn="1"><b>Namespace</b>: who publishes it. azure, ansible, community, cisco, or your own team's.</span><span class="sn" data-sn="2"><b>Collection</b>: which toolbox from that publisher.</span><span class="sn" data-sn="3"><b>Module</b>: the tool inside the box.</span><span class="sn" data-sn="4">Always write the full name. Two collections can both have a module called <code>user</code>. <code>ansible.builtin</code> is the box that always comes with Ansible.</span></div>
+</section>
+
+<!-- 5 SOURCES -->
+<section class="slide" data-tx="cube" data-steps="4" data-name="Chapter 4: where collections come from (press → four times)">
+  <span class="tag">Chapter 4 · The shops</span><h2>Where toolboxes come from</h2>
+  <div class="spot" data-spot>
+    <div class="src zoom" data-on="1" style="left:88px"><b>Ansible Galaxy</b><span>galaxy.ansible.com. Community collections: anyone can publish. Huge choice, no support promise.</span><em style="background:var(--g)">community</em></div>
+    <div class="src zoom" data-on="2" style="left:372px"><b>Red Hat Automation Hub</b><span>console.redhat.com. Certified collections from Red Hat and partners such as Microsoft, plus validated content.</span><em style="background:var(--v)">certified · supported</em></div>
+    <div class="src zoom" data-on="3" style="left:656px"><b>Private Automation Hub</b><span>Your own hub inside AAP. Syncs approved collections from the two shops above and hosts your team's own.</span><em style="background:var(--t)">your gate</em></div>
+    <div class="src zoom" data-on="4" style="left:940px"><b>Git / file</b><span>Straight from a Git repo or a .tar.gz. Handy while developing your own collection.</span><em style="background:#632ca6">dev only</em></div>
+  </div>
+  <p class="step-note" style="top:540px"><span class="sn" data-sn="0">Our missing Azure toolbox exists in several places. Which one should AAP use?</span><span class="sn" data-sn="1"><b>Galaxy</b> is the public library. Great for learning, risky for prod: versions can change under you.</span><span class="sn" data-sn="2"><b>Automation Hub</b> holds the certified <code>azure.azcollection</code>, signed and supported.</span><span class="sn" data-sn="3"><b>Private hub</b> is the recommended path: one approved source for all jobs, even if the internet is down.</span><span class="sn" data-sn="4"><b>Git</b> works too, but you lose signing and easy version ranges.</span></p>
+</section>
+
+<!-- 6 REQUIREMENTS -->
+<section class="slide" data-tx="splitv" data-steps="5" data-name="Chapter 5: the shopping list (press → five times)">
+  <span class="tag">Chapter 5 · The shopping list</span><h2>requirements.yml tells AAP what to fetch</h2>
+  <div class="tree zoom spot" style="left:88px;top:186px;width:620px"><span class="ln" data-on="1"># patching-repo/collections/requirements.yml</span><span class="ln">collections:</span><span class="ln" data-on="2">  - name: azure.azcollection</span><span class="ln" data-on="2">    version: "&gt;=3.0.0,&lt;4.0.0"</span><span class="ln" data-on="3">  - name: ansible.posix</span><span class="ln" data-on="3">    version: "==1.6.2"</span><span class="ln" data-on="4">  - name: ourteam.platform</span><span class="ln" data-on="4">    source: https://hub.example.com/api/galaxy/content/published/</span><span class="ln" data-on="5">  - name: https://github.com/ourteam/teams_notify.git</span><span class="ln" data-on="5">    type: git</span><span class="ln" data-on="5">    version: v0.4.0</span></div>
+  <div class="side" style="left:750px;top:190px;width:442px"><span class="sn" data-sn="0">The fix for chapter 1 starts with a list. Press → to read it.</span><span class="sn" data-sn="1">It must sit at <b>collections/requirements.yml</b> in the project repo. That exact path is what AAP looks for.</span><span class="sn" data-sn="2"><b>A range</b>: any 3.x release. You get bug fixes, but not the next major version that might break things.</span><span class="sn" data-sn="3"><b>An exact pin</b>: <code>==</code> locks one version. Safest for prod, but you must bump it yourself.</span><span class="sn" data-sn="4"><b>source</b>: fetch this one from a specific hub, such as your private hub.</span><span class="sn" data-sn="5"><b>type: git</b> with a tag. Good while a collection is still being written.</span></div>
+  <div class="failbox su su5" style="top:520px"><div><b>What happens with no version at all</b><p>No version means "*", the latest. One morning a new major release lands, a module option is renamed, and every job using it fails, even though nobody changed the playbook.</p></div><div><b>How to handle it</b><p>Always set a range like <code>&gt;=3.0.0,&lt;4.0.0</code>, or an exact <code>==</code> pin for prod. Test upgrades in dev and ditx first, then raise the range on purpose.</p></div></div>
+</section>
+
+<!-- 7 HOW AAP INSTALLS -->
+<section class="slide" data-tx="wipe" data-steps="6" data-hook="sync" data-name="Chapter 6: how AAP installs them (press → six times)">
+  <span class="tag">Chapter 6 · Delivery</span><h2>How AAP gets the toolbox to the job</h2>
+  <div class="spot" data-spot>
+    <div class="node zoom" data-on="1" style="left:88px;top:220px"><em>Git</em><b>patching repo</b><span>playbooks + collections/ requirements.yml</span></div>
+    <div class="node aap zoom" data-on="2,6" style="left:316px;top:220px"><em>Controller</em><b>Project sync</b><span>reads the list, runs ansible-galaxy</span></div>
+    <div class="node aap zoom" data-on="3" style="left:544px;top:220px"><em>Organization</em><b>Galaxy credentials</b><span>tried in order: private hub, then Automation Hub</span></div>
+    <div class="node tgt zoom" data-on="4" style="left:772px;top:220px"><em>Hub</em><b>Private hub</b><span>returns azure.azcollection 3.x</span></div>
+    <div class="node tgt zoom" data-on="5" style="left:1000px;top:220px"><em>Job</em><b>Patch op-uat1</b><span>runs in the EE with the collection mounted</span></div>
+  </div>
+  <div class="pkt" id="spk" data-pos="96,180|96,180|324,180|552,180|780,180|1008,180|1008,180">requirements.yml</div>
+  <p class="step-note" style="top:400px"><span class="sn" data-sn="0">Back to our job. Watch the list travel. Press →.</span><span class="sn" data-sn="1">The list lives in Git next to the playbooks.</span><span class="sn" data-sn="2">When the project syncs (or with <b>Update revision on launch</b> before each job), the controller finds the file.</span><span class="sn" data-sn="3">It asks the hubs in the order set by the <b>organization's Galaxy credentials</b>.</span><span class="sn" data-sn="4">The private hub has the approved version and hands it over. It's cached with the project.</span><span class="sn" data-sn="5">The job runs, and the module is found. Chapter 1's error is gone.</span></p>
+  <div class="failbox su su6" style="top:480px"><div><b>What happens if the hub is unreachable</b><p>The project sync fails, so the job never starts: you get a failed project update instead of a failed patch. Jobs that don't sync on launch keep using the last cached copy.</p></div><div><b>How to handle it</b><p>Serve everything from the private hub so there's no internet dependency. Keep the Galaxy credential order right. Alert on failed project syncs. For critical collections, bake them into the EE (next chapter).</p></div></div>
+</section>
+
+<!-- 8 EE -->
+<section class="slide" data-tx="blinds" data-steps="4" data-name="Chapter 7: baked into the execution environment (press → four times)">
+  <span class="tag">Chapter 7 · The other way in</span><h2>Or bake the toolbox into the EE</h2>
+  <div class="layer su su1" style="left:88px;top:470px;background:var(--k);color:var(--kk)">Base image <small>RHEL 9 + Python</small></div>
+  <div class="layer su su2" style="left:88px;top:404px;background:var(--t)">ansible-core <small>+ ansible-runner</small></div>
+  <div class="layer su su3" style="left:88px;top:338px;background:#2f6fd6">Collections <small>azure.azcollection, ansible.posix</small></div>
+  <div class="layer su su4" style="left:88px;top:272px;background:var(--v)">Their Python deps <small>azure-mgmt-*, msrest</small></div>
+  <div class="tree zoom" style="left:560px;top:190px;width:632px"><span class="ln"># execution-environment.yml  (ansible-builder)</span><span class="ln">version: 3</span><span class="ln">images:</span><span class="ln">  base_image: { name: registry.redhat.io/…/ee-minimal-rhel9 }</span><span class="ln">dependencies:</span><span class="ln">  galaxy: requirements.yml     # the same kind of list</span><span class="ln">  python: requirements.txt</span><span class="ln">  system: bindep.txt</span></div>
+  <p class="step-note" style="top:560px"><span class="sn" data-sn="0">Some collections need Python libraries. azure.azcollection needs the Azure SDK, which a project sync can't install.</span><span class="sn" data-sn="1">An <b>execution environment</b> is a container image that jobs run in. It starts from a base image…</span><span class="sn" data-sn="2">…adds ansible-core…</span><span class="sn" data-sn="3">…then the collections from your list…</span><span class="sn" data-sn="4">…and their Python dependencies. <b>ansible-builder</b> builds it; push it to the private hub and pick it in the job template.</span></p>
+</section>
+
+<!-- 9 WHO WINS -->
+<section class="slide" data-tx="diamond" data-steps="3" data-name="Chapter 8: project list vs EE, who wins (press → three times)">
+  <span class="tag">Chapter 8 · Two copies</span><h2>Project list vs EE: which copy runs?</h2>
+  <div class="vs zoom su su1" style="left:88px"><b>EE image</b>azure.azcollection <b>3.4.0</b><br><span style="color:var(--mute);font-size:14px">baked in last month</span></div>
+  <div class="vs zoom su su1" style="left:420px"><b>Project requirements.yml</b>azure.azcollection <b>3.1.0</b><br><span style="color:var(--mute);font-size:14px">pinned a while ago</span></div>
+  <div class="win su su2" style="left:420px;top:330px">This one runs: 3.1.0</div>
+  <div class="side" style="left:770px;top:200px;width:422px"><span class="sn" data-sn="0">Now there are two copies of the same toolbox. Which one does the job use?</span><span class="sn" data-sn="1">The EE has a newer 3.4.0. The project list pins an older 3.1.0.</span><span class="sn" data-sn="2">The project list wins, even when it's older. Red Hat's docs say the project's collections take precedence <b>regardless of version</b>.</span><span class="sn" data-sn="3">So an old pin in a forgotten requirements.yml can quietly undo an EE upgrade.</span></div>
+  <div class="failbox su su3" style="top:440px"><div><b>What happens</b><p>The team upgrades the EE to fix a bug in 3.4.0, but jobs still behave like 3.1.0. The EE looks right, yet the bug is still there.</p></div><div><b>How to handle it</b><p>Pick one owner per collection: either the EE or the project list. Keep heavy collections with Python deps in the EE; keep the project list for light, fast-moving ones. Check the job log, which shows the collection path and version it loaded.</p></div></div>
+</section>
+
+<!-- 10 SEARCH PATH -->
+<section class="slide" data-tx="splith" data-steps="3" data-name="Chapter 9: on your laptop, the search path (press → three times)">
+  <span class="tag">Chapter 9 · On your laptop</span><h2>Where ansible-playbook looks</h2>
+  <div class="spot" data-spot>
+    <div class="pathbar zoom" data-on="1" style="top:200px"><i>1</i>./collections/ansible_collections/  <span style="color:var(--mute)">(next to the playbook)</span></div>
+    <div class="pathbar zoom" data-on="2" style="top:276px"><i>2</i>~/.ansible/collections/  <span style="color:var(--mute)">(ansible-galaxy default)</span></div>
+    <div class="pathbar zoom" data-on="3" style="top:352px"><i>3</i>/usr/share/ansible/collections/  <span style="color:var(--mute)">(system-wide)</span></div>
+  </div>
+  <div class="tree zoom" style="left:830px;top:200px;width:362px"><span class="ln">$ ansible-galaxy collection list</span><span class="ln">$ ansible-galaxy collection install \</span><span class="ln">    -r collections/requirements.yml \</span><span class="ln">    -p ./collections</span><span class="ln">$ ansible-doc azure.azcollection.\</span><span class="ln">    azure_rm_securityrule</span></div>
+  <p class="step-note" style="top:450px"><span class="sn" data-sn="0">Before pushing a fix to Git, you test on your laptop. Ansible checks folders in order and uses the <b>first match</b>.</span><span class="sn" data-sn="1">A <b>collections/</b> folder next to the playbook is used first: best for pinning per project.</span><span class="sn" data-sn="2">Then your home folder, where <code>ansible-galaxy</code> installs by default.</span><span class="sn" data-sn="3">Then the system folder. Only one version per collection is installed in a folder at a time. <code>ansible-galaxy collection list</code> shows what you actually have.</span></p>
+</section>
+
+<!-- 11 BUILD YOUR OWN -->
+<section class="slide" data-tx="checker" data-steps="4" data-name="Chapter 10: build your own (press → four times)">
+  <span class="tag">Chapter 10 · Your own toolbox</span><h2>Package the team's own tools</h2>
+  <div class="tree zoom spot" style="left:88px;top:186px;width:560px"><span class="ln" data-on="1">$ ansible-galaxy collection init ourteam.platform</span><span class="ln">ourteam/platform/</span><span class="ln" data-on="2">├── galaxy.yml        # name, version, dependencies</span><span class="ln" data-on="3">├── plugins/modules/   # your modules</span><span class="ln" data-on="3">├── roles/patch_rhel/  # your roles</span><span class="ln">├── docs/  tests/  meta/runtime.yml</span><span class="ln" data-on="4">$ ansible-galaxy collection build</span><span class="ln" data-on="4">→ ourteam-platform-1.2.0.tar.gz</span><span class="ln" data-on="4">$ ansible-galaxy collection publish … --server private_hub</span></div>
+  <div class="side" style="left:690px;top:190px;width:502px"><span class="sn" data-sn="0">The patch playbook also uses roles the team copied between repos. Time to package them properly.</span><span class="sn" data-sn="1"><b>init</b> creates the folder skeleton under your namespace.</span><span class="sn" data-sn="2"><b>galaxy.yml</b> holds the name, version and dependencies, such as needing ansible.posix 1.x.</span><span class="sn" data-sn="3">Put modules in plugins/modules and roles in roles/. Call them as <code>ourteam.platform.patch_rhel</code>.</span><span class="sn" data-sn="4"><b>build</b> makes a versioned tarball; <b>publish</b> sends it to the private hub. Every repo can now list it in requirements.yml.</span></div>
+</section>
+
+<!-- 12 VERSIONS -->
+<section class="slide" data-tx="uncover" data-steps="3" data-name="Chapter 11: version numbers (press → three times)">
+  <span class="tag">Chapter 11 · Reading versions</span><h2>What the three numbers promise</h2>
+  <div class="semver spot"><span data-on="1">3</span><span class="d">.</span><span data-on="2">4</span><span class="d">.</span><span data-on="3">1</span></div>
+  <div class="side" style="left:620px;top:210px;width:572px"><span class="sn" data-sn="0">Collections use <b>semantic versioning</b>. The numbers tell you how risky an upgrade is.</span><span class="sn" data-sn="1"><b>Major</b>: breaking changes allowed. Options can be renamed or removed. Never take one by accident.</span><span class="sn" data-sn="2"><b>Minor</b>: new features, old playbooks keep working.</span><span class="sn" data-sn="3"><b>Patch</b>: bug fixes only. Safe to take. That's why <code>&gt;=3.0.0,&lt;4.0.0</code> is a good default range.</span></div>
+  <div class="tree" style="left:88px;top:420px;width:1104px"><span class="ln">"&gt;=3.0.0,&lt;4.0.0"   any 3.x            "==3.4.1"   exactly one         "*" (default)   always the latest</span></div>
+</section>
+
+<!-- 13 DEFAULTS -->
+<section class="slide" data-tx="blur" data-name="Defaults">
+  <span class="tag">Defaults · hover a row</span><h2>What you get if you set nothing</h2>
+  <table class="tbl" data-fx="up" style="--d:.1s;top:180px">
+    <thead><tr><th>Setting</th><th>Default</th><th>Meaning</th></tr></thead>
+    <tbody>
+      <tr><td>version in requirements.yml</td><td>* (latest)</td><td>Each sync can pull a newer release</td></tr>
+      <tr><td>ansible-galaxy install path</td><td>~/.ansible/collections</td><td>The first entry in COLLECTIONS_PATHS</td></tr>
+      <tr><td>Project collection download</td><td>on</td><td>AAP installs collections/requirements.yml on project sync</td></tr>
+      <tr><td>Update revision on launch</td><td>off</td><td>Jobs reuse the last synced copy until the next sync</td></tr>
+      <tr><td>Galaxy servers</td><td>tried in order</td><td>The first server that has the collection wins</td></tr>
+      <tr><td>Signature check</td><td>1 valid signature</td><td>When a signature is supplied for hub content</td></tr>
+      <tr><td>Versions per folder</td><td>one</td><td>Installing another replaces it</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- 14 FAILURES -->
+<section class="slide" data-tx="zoom" data-name="Failure scenarios">
+  <span class="tag">When things go wrong · hover a row</span><h2>Failure scenarios and fixes</h2>
+  <table class="tbl" data-fx="up" style="--d:.1s;top:180px">
+    <thead><tr><th>Symptom</th><th>Cause</th><th>Fix</th></tr></thead>
+    <tbody>
+      <tr><td>couldn't resolve module/action</td><td>Collection not installed or name typo</td><td>Add to requirements.yml; use the FQCN</td></tr>
+      <tr><td>Project sync failed</td><td>Hub unreachable or token expired</td><td>Private hub; refresh the Galaxy credential</td></tr>
+      <tr><td>Works on laptop, fails in AAP</td><td>Different version or path</td><td>Same requirements.yml; pin; check job log</td></tr>
+      <tr><td>Module imports fail (No module named azure)</td><td>Python deps missing</td><td>Bake the collection into the EE</td></tr>
+      <tr><td>EE upgrade had no effect</td><td>Project list overrides EE</td><td>One owner per collection</td></tr>
+      <tr><td>Everything broke overnight</td><td>Unpinned major upgrade</td><td>Version ranges; test in dev/ditx first</td></tr>
+      <tr><td>Wrong module picked</td><td>Short name collides</td><td>Always use the FQCN</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- 15 WHICH WAY -->
+<section class="slide" data-tx="push" data-name="Which way to deliver">
+  <span class="tag">Decision guide · hover a row</span><h2>Project list, EE, or both?</h2>
+  <table class="tbl" data-fx="up" style="--d:.1s;top:180px">
+    <thead><tr><th>Situation</th><th>Deliver via</th><th>Why</th></tr></thead>
+    <tbody>
+      <tr><td>Collection needs Python or system packages (Azure, VMware)</td><td>EE</td><td>Project sync can't install pip packages</td></tr>
+      <tr><td>Your team's own collection, changes weekly</td><td>Project requirements.yml</td><td>No image rebuild for each release</td></tr>
+      <tr><td>Must be identical everywhere, audited</td><td>EE, pinned</td><td>The image is the single source of truth</td></tr>
+      <tr><td>Quick test of a new version in dev</td><td>Project requirements.yml</td><td>Overrides the EE for that project only</td></tr>
+      <tr><td>No internet from AAP</td><td>Private hub + either</td><td>Everything is served from inside</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- 16 THE END -->
+<section class="slide" data-tx="cube" data-steps="3" data-name="The end of the story (press → three times)">
+  <span class="tag">Epilogue · next patch night</span><h2>The job runs, and nobody gets paged</h2>
+  <div class="spot" data-spot>
+    <div class="node zoom" data-on="1" style="left:88px;top:230px;width:250px"><em>EE</em><b>ee-platform</b><span>azure.azcollection 3.x + Azure SDK, baked and pinned</span></div>
+    <div class="node aap zoom" data-on="2" style="left:380px;top:230px;width:250px"><em>Project</em><b>requirements.yml</b><span>ourteam.platform &gt;=1.2,&lt;2 from the private hub</span></div>
+    <div class="node tgt zoom" data-on="3" style="left:672px;top:230px;width:250px"><em>Job</em><b>Patch op-uat1</b><span>FQCNs everywhere; tested in dev and ditx first</span></div>
+    <div class="node zoom" data-on="3" style="left:964px;top:230px;width:228px;border-color:#2e9d5b"><em>Result</em><b>Successful</b><span>maintenance rule opened, patched, closed</span></div>
+  </div>
+  <p class="step-note" style="top:420px"><span class="sn" data-sn="0">A month later. Same job, same 2 a.m. window. Press →.</span><span class="sn" data-sn="1">The heavy Azure collection and its Python libraries live in the <b>EE</b>.</span><span class="sn" data-sn="2">The team's own fast-moving collection comes from the <b>private hub</b> through the project list.</span><span class="sn" data-sn="3">Every task uses full names, versions are ranged, and upgrades go through dev and ditx first. The job succeeds.</span></p>
+</section>
+
+<!-- 17 CHEAT -->
+<section class="slide" data-tx="checker" data-name="Cheat sheet">
+  <span class="tag">Cheat sheet · hover a row</span>
+  <table class="cheat" style="width:1104px">
+    <tr><th>I want to…</th><th>Use</th><th>Where</th></tr>
+    <tr><td>Call a module safely</td><td>namespace.collection.module</td><td>Every task</td></tr>
+    <tr><td>Tell AAP what to install</td><td>collections/requirements.yml</td><td>Project repo</td></tr>
+    <tr><td>Allow fixes, block breaking changes</td><td>version: "&gt;=3.0.0,&lt;4.0.0"</td><td>requirements.yml</td></tr>
+    <tr><td>Lock one exact version</td><td>version: "==1.6.2"</td><td>requirements.yml</td></tr>
+    <tr><td>Choose which hub is asked first</td><td>Galaxy credentials order</td><td>Organization</td></tr>
+    <tr><td>Ship Python deps with a collection</td><td>ansible-builder EE</td><td>Private hub registry</td></tr>
+    <tr><td>Test locally</td><td>ansible-galaxy collection install -r … -p ./collections</td><td>Laptop</td></tr>
+    <tr><td>See what's installed</td><td>ansible-galaxy collection list</td><td>Laptop / EE</td></tr>
+    <tr><td>Publish our own</td><td>collection init → build → publish</td><td>Private hub</td></tr>
+  </table>
+</section>
+
+</div></div>
+<div id="bar">
+  <div id="prog"></div>
+  <button id="prev" type="button" aria-label="Previous slide">←</button>
+  <span id="count"></span>
+  <button id="next" type="button" aria-label="Next slide">→</button>
+  <form id="jump"><label for="jumpin">Go to</label><input id="jumpin" type="number" min="1" inputmode="numeric" aria-label="Slide number"><button type="submit">Go</button></form>
+  <span id="name"></span>
+  <label for="txsel" style="font-size:14px;color:var(--mute)">Transition</label>
+  <select id="txsel">
+    <option value="auto">Per slide</option><option value="fade">Fade</option><option value="push">Push</option><option value="cover">Cover</option><option value="uncover">Uncover</option>
+    <option value="splitv">Split vertical</option><option value="splith">Split horizontal</option><option value="circle">Circle</option><option value="diamond">Diamond</option>
+    <option value="cube">Cube</option><option value="blinds">Blinds</option><option value="checker">Checkerboard</option><option value="blur">Blur dissolve</option><option value="zoom">Zoom</option><option value="wipe">Wipe</option>
+  </select>
+  <span id="hint"></span>
+</div>
+<script>
+{
+const root=document.documentElement, stage=document.getElementById('stage'), view=document.getElementById('view');
+const slides=[...document.querySelectorAll('.slide')];
+const canVT=!!document.startViewTransition;
+const $=id=>document.getElementById(id);
+let i=0, timers=[];
+const later=(ms,f)=>timers.push(setTimeout(f,ms));
+const clearT=()=>{timers.forEach(clearTimeout);timers=[];};
+const fit=()=>{const s=Math.min(view.clientWidth/1300,view.clientHeight/740);stage.style.transform=`scale(${s})`;};
+const ro=new ResizeObserver(fit);ro.observe(view);
+
+const hooks={};
+
+const setStep=(s,n)=>{clearT();s.dataset.step=n;for(let k=1;k<=8;k++)s.classList.toggle('s'+k,k<=n);
+  s.querySelectorAll('[data-on]').forEach(e=>e.classList.toggle('fl',e.dataset.on.split(',').map(Number).includes(n)));
+  s.querySelectorAll('.spot').forEach(c=>c.classList.toggle('spot-on',n>0&&!!c.querySelector('.fl')));
+  const sns=[...s.querySelectorAll('[data-sn]')];if(sns.length){const best=Math.max(...sns.map(e=>+e.dataset.sn).filter(v=>v<=n));sns.forEach(e=>e.style.display=+e.dataset.sn===best?'inline':'none');}
+  s.querySelectorAll('[data-pos]').forEach(e=>{const p=e.dataset.pos.split('|');const [x,y]=p[Math.min(n,p.length-1)].split(',');e.style.left=x+'px';e.style.top=y+'px';e.style.opacity=n?1:.0;});
+  s.querySelectorAll('[data-k]').forEach(e=>{const on=+e.dataset.k<=n;if(e.dataset.in!==undefined)e.classList.toggle('in',on);if(e.dataset.out!==undefined)e.classList.toggle('out',on);});
+  const h=hooks[s.dataset.hook];if(h)h(s,n);};
+const replay=s=>{s.classList.remove('play');void s.offsetWidth;s.classList.add('play');};
+const maxStep=s=>+(s.dataset.steps||0);
+const ui=()=>{$('count').textContent=`${i+1} / ${slides.length}`;$('name').textContent=slides[i].dataset.name||'';$('prog').style.width=`${(i+1)/slides.length*100}%`;$('jumpin').max=slides.length;$('jumpin').placeholder=i+1;};
+const go=n=>{
+  if(n<0||n>=slides.length||n===i) return;
+  const from=slides[i], to=slides[n], dir=n>i?'fwd':'back';
+  const ov=$('txsel').value;root.dataset.tx=ov!=='auto'?ov:((dir==='fwd'?to.dataset.tx:from.dataset.tx)||'fade');root.dataset.dir=dir;
+  const swap=()=>{from.classList.remove('active');to.classList.add('active');setStep(to,dir==='back'&&Math.abs(n-i)===1?maxStep(to):0);i=n;replay(to);ui();};
+  if(!canVT){swap();return;}document.startViewTransition(swap);
+};
+const next=()=>{const s=slides[i],st=+(s.dataset.step||0);if(st<maxStep(s)){setStep(s,st+1);return;}go(i+1);};
+const prev=()=>{const s=slides[i],st=+(s.dataset.step||0);if(st>0){setStep(s,st-1);return;}go(i-1);};
+$('txsel').addEventListener('change',()=>$('txsel').blur());$('next').addEventListener('click',next);$('prev').addEventListener('click',prev);
+$('jump').addEventListener('submit',e=>{e.preventDefault();const v=parseInt($('jumpin').value,10);if(v>=1&&v<=slides.length)go(v-1);$('jumpin').value='';$('jumpin').blur();});
+stage.addEventListener('click',e=>{if(e.target.closest('.zoom,table'))return;next();});
+document.addEventListener('keydown',e=>{
+  if(e.target.closest('input,select,textarea'))return;
+  if(['ArrowRight','PageDown',' '].includes(e.key)){e.preventDefault();next();}
+  else if(['ArrowLeft','PageUp'].includes(e.key)){e.preventDefault();prev();}
+  else if(e.key==='Home') go(0); else if(e.key==='End') go(slides.length-1);
+  else if(e.key==='g'||e.key==='G'){e.preventDefault();$('jumpin').focus();}
+});
+slides.forEach(s=>{s.dataset.step=0;});
+slides[0].classList.add('active');setStep(slides[0],0);ui();fit();
+}
+</script>
+</body>
+</html>
